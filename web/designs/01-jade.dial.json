@@ -1,0 +1,17 @@
+{
+  "format": "tesladial/1",
+  "id": "studio.jade",
+  "name": "Jade",
+  "title": "墨玉",
+  "author": "TeslaDial",
+  "revision": 1,
+  "layers": [
+    {"type":"bar","x":165,"y":65,"width":48,"height":3,"corner":1,"source":"fixed","max":1,"color":"#184338"},
+    {"type":"bar","x":301,"y":65,"width":48,"height":3,"corner":1,"source":"fixed","max":1,"color":"#184338"},
+    {"type":"bar","x":181,"y":65,"width":16,"height":3,"corner":1,"source":"fixed","max":1,"color":"#57EDB3"},
+    {"type":"bar","x":285,"y":65,"width":16,"height":3,"corner":1,"source":"fixed","max":1,"color":"#57EDB3"},
+    {"type":"gear","x":233,"y":65,"style":"text","color":"#60F2BA"},
+    {"type":"speed","x":233,"y":202,"size":232,"triple":212,"color":"#FBFFFE"},
+    {"type":"energy","x":233,"y":374,"size":52,"color":"#60F2BA"}
+  ]
+}

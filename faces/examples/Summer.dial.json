@@ -1,0 +1,28 @@
+{
+  "format": "tesladial/2",
+  "id": "studio.summer",
+  "name": "Summer",
+  "title": "夏日圆盘",
+  "revision": 4,
+  "font": "round",
+  "style": {
+    "height": 209, "triple": 159, "stagger": 32,
+    "background": "black", "motion": "digits",
+    "depth": 100, "float": 50, "fadeMs": 190,
+    "park": "letter", "energy": "top", "energySize": 40,
+    "ticks": 81, "needle": 1, "maxSpeed": 200, "glow": 100,
+    "top": "#ffffff", "bottom": "#faf8fa", "scale": "#686668"
+  },
+  "colors": [
+    {"speed": 0, "color": "#aa55ff"},
+    {"speed": 20, "color": "#386aff"},
+    {"speed": 40, "color": "#05d6ff"},
+    {"speed": 60, "color": "#1bef91"},
+    {"speed": 75, "color": "#a0f522"},
+    {"speed": 85, "color": "#ffdb17"},
+    {"speed": 100, "color": "#ff8012"},
+    {"speed": 120, "color": "#ff293d"},
+    {"speed": 160, "color": "#ff3395"},
+    {"speed": 200, "color": "#ba49ff"}
+  ]
+}

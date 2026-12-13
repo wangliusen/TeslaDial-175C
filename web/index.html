@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>TeslaDial · 表盘设计预览</title>
+<style>/*STYLES*/</style>
+</head>
+<body>
+<header class="top">
+  <div class="identity"><svg class="mark" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+    <rect width="38" height="38" rx="11" fill="#142523"/>
+    <path d="M7 24a12.5 12.5 0 1 1 24 0" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
+    <path d="M19 21l7-9-4 11a2.7 2.7 0 1 1-3-2" fill="#62f0b3"/>
+    </svg><strong>TeslaDial</strong><span class="sep"></span><span class="product">圆屏模拟器</span><small>v0.8.9</small>
+  </div>
+  <div class="actions"><span class="local"><i></i>离线模拟</span>
+    <button id="download" class="btn" aria-label="保存截图"><i data-i="camera"></i><span>保存截图</span></button>
+    <button id="annotate" class="btn solid"><i data-i="pin"></i><span>标注修改</span></button>
+  </div>
+</header>
+<main>
+  <section id="studio" aria-label="仪表预览">
+    <div class="picker" role="group" aria-label="切换表盘">
+      <button id="facePrev" title="上一款表盘（←）" aria-label="上一款表盘"><i data-i="left"></i></button>
+      <button id="library" aria-label="切换表盘" aria-haspopup="dialog" title="切换表盘"><i data-i="layers"></i><span>表盘库</span><b id="styleName" aria-live="polite"></b><i data-i="down"></i></button>
+      <button id="faceNext" title="下一款表盘（→）" aria-label="下一款表盘"><i data-i="right"></i></button>
+    </div>
+    <div class="info"><span>1.75″ AMOLED</span><b></b><span>466 × 466</span></div>
+    <button class="iconbtn" title="专注预览" aria-label="专注预览" id="expand"><i data-i="expand"></i></button>
+    <div class="display-space">
+      <div class="device" id="device">
+        <div class="shadow"></div>
+        <div class="bodypart">
+          <canvas id="housing" aria-hidden="true" width="1516" height="1516"></canvas>
+          <div class="marker"></div>
+          <canvas id="panel" width="466" height="466" aria-label="466 × 466 圆屏，轻触操作" role="button" tabindex="0"></canvas>
+        </div>
+        <div class="pin-layer" id="markers"></div>
+      </div>
+    </div>
+    <div class="toolbar" id="tools">
+      <button id="reel" hidden><i data-i="play"></i><span>视频演示</span></button>
+      <span class="sep" id="reelSep" hidden></span>
+      <button id="drive"><i data-i="play"></i><span>模拟驾驶</span></button>
+      <span class="sep"></span>
+      <button id="menu"><i data-i="grid"></i><span>表盘菜单</span></button>
+      <span class="sep"></span>
+      <button id="rotate" title="顺时针转动 90°，也可以拖动表圈"><i data-i="rotate"></i><span>0°</span></button>
+    </div>
+    <div class="hint" id="hint">上下滑调亮度，左右滑换表盘，轻点电量切换 % / km，拖动表圈旋转</div>
+    <div class="flag" id="flag" hidden></div>
+    <template id="timeline">
+      <div class="scrub">
+        <label for="seek" id="timecode"></label>
+        <input id="seek" type="range" min="0" step="1" aria-label="逐帧查看演示" title="拖动以定格画面，方向键逐帧查看">
+        <button id="depthMode" aria-pressed="false" title="增强镜头透视和圆台纵深，关闭后恢复原片轨迹">增强 3D</button>
+        <button id="recenterLens" hidden>原视角</button>
+        <button id="backToDrive">返回行车</button>
+      </div>
+    </template>
+  </section>
+  <aside>
+    <div id="control">
+      <div class="heading"><h1>模拟控制</h1>
+        <div id="rendererChoice" hidden>
+          <div role="group" aria-label="流光行车渲染方式">
+            <button id="renderOriginal" title="原版 3D 渲染">原版</button>
+            <button id="renderA3D" title="A3D 分块渲染">A3D</button>
+          </div>
+          <button id="measure" aria-haspopup="dialog" title="在本机对比单帧耗时">测速</button>
+        </div>
+        <button class="text" id="reset"><i data-i="reset"></i>重置</button></div>
+      <div class="tabs" id="tabs" role="group" aria-label="模拟控制">
+        <button data-tab="car" aria-pressed="true">行车数据</button>
+        <button data-tab="motion" aria-pressed="false">重力动效</button>
+        <button data-tab="effects" id="effectsTab" hidden aria-pressed="false">表盘效果</button>
+        <button hidden data-tab="alerts" aria-pressed="false">车况提醒</button>
+      </div>
+      <div class="fields" id="car">
+        <div class="row gear"><span class="label"><i data-i="transmission"></i>挡位</span><div data-segments="gear" class="segments gears"></div></div>
+        <div data-slider="speed"></div><div data-slider="soc"></div>
+        <div data-slider="km"></div><div hidden data-slider="power"></div>
+        <div hidden class="footchoice"><div class="label"><i data-i="layout"></i>行车下栏</div><div data-segments="footer" class="segments choice"></div></div>
+      </div>
+      <div class="fields" id="effects" hidden>
+        <div class="row"><label class="label" for="palette">底部光晕</label>
+          <div class="palette"><input type="color" id="fixedInk" aria-label="选择固定颜色" value="#ff7219">
+            <select id="palette"><option value="speed">彩虹随速</option><option value="fixed">固定颜色</option></select>
+          </div>
+        </div>
+        <div class="slider"><div class="row"><label class="label" for="effectDepth">立体感</label><output for="effectDepth"></output></div>
+          <input type="range" min="0" max="200" id="effectDepth" data-effect="depth"></div>
+        <div class="slider"><div class="row"><label class="label" for="effectFloat">文字浮动</label><output for="effectFloat"></output></div>
+          <input type="range" min="0" max="200" id="effectFloat" data-effect="float"></div>
+        <div class="slider"><div class="row"><label class="label" for="effectFade">数字渐变</label><output for="effectFade"></output></div>
+          <input type="range" min="0" max="400" id="effectFade" data-effect="fadeMs"></div>
+        <div class="row"><label class="label" for="parkMode">P 挡主读数</label>
+          <select id="parkMode"><option value="letter">字母 P</option><option value="speed">车速</option></select>
+        </div>
+        <button id="saveMotion" class="btn soft">导出表盘</button>
+        <p class="small">修改在本地预览中生效，可导出表盘文件保存。</p>
+      </div>
+      <div class="fields" id="motion" hidden>
+        <div class="row"><span class="label"><i data-i="compass"></i>自动回正</span><button class="switch" role="switch" data-switch="level" aria-label="自动回正"></button></div>
+        <div data-slider="angle"></div>
+        <div class="stack"><div class="row"><div class="label"><i data-i="waves"></i><span id="tiltLabel">整盘 3D 倾斜</span></div><span id="tiltMeter" aria-hidden="true"></span></div><div data-segments="swing" class="segments choice"></div></div>
+        <div data-slider="lateral"></div>
+        <div data-slider="forwardG"></div>
+        <div class="two" id="tiltTools"><button class="btn soft" id="center">回到中心</button><button class="btn soft" id="turn">旋转一圈</button><button class="btn solid" id="tilt"><i data-i="play"></i>演示倾斜</button></div>
+        <p id="motionHelp" class="small"></p>
+      </div>
+      <div class="fields" id="alerts" hidden>
+        <div class="row"><span class="label"><i data-i="gauge"></i>超速提醒</span><select id="limit" aria-label="超速提醒"></select></div>
+        <div class="row"><span class="label"><i data-i="tire"></i>胎压告警</span><select id="tire" aria-label="胎压告警"></select></div>
+        <div class="row"><span class="label"><i data-i="door"></i>门舱开启</span><select id="door" aria-label="门舱开启"></select></div>
+        <div data-slider="cabin"></div><div data-slider="outside"></div>
+        <div class="row"><span class="label"><i data-i="thermo"></i>驻车高温提醒</span><select id="heat" aria-label="驻车高温提醒"></select></div>
+        <div class="row"><span class="label"><i data-i="bolt"></i>停车充电</span><button class="switch" role="switch" data-switch="charging" aria-label="停车充电"></button></div>
+        <div class="row"><span class="label"><i data-i="heater"></i>电池加热</span><button class="switch" role="switch" data-switch="heater" aria-label="电池加热"></button></div>
+      </div>
+    </div>
+    <div id="feedback" hidden>
+      <div class="heading"><h1>标注修改</h1><button id="clear" class="text"><i data-i="trash"></i>清空</button></div>
+      <p class="instructions">画面已暂停。点一下要改的位置，写下你的想法。拖动编号可以调整位置。</p>
+      <div id="notes"></div>
+      <div id="blank"><i data-i="pointer"></i><span>点击圆屏添加第一个标记</span></div>
+      <div id="noteActions">
+        <button class="btn solid" id="copy"><i data-i="copy"></i>复制修改意见</button>
+        <button class="btn" id="saveNotes"><i data-i="camera"></i>保存标注图</button>
+        <div class="small">将复制的文字或标注图发给我就可以了。</div>
+        <textarea hidden readonly id="manualCopy" aria-label="手动复制修改意见"></textarea>
+      </div>
+    </div>
+  </aside>
+  <section class="presets" aria-label="快捷场景">
+    <div class="preset-head"><h2>快捷场景</h2><span id="count"></span><div class="nav"><button id="prev" class="iconbtn" aria-label="前一组场景"><i data-i="left"></i></button><button id="next" class="iconbtn" aria-label="后一组场景"><i data-i="right"></i></button></div></div>
+    <div class="rail" id="rail"></div>
+  </section>
+</main>
+<dialog id="comparison" aria-labelledby="benchTitle">
+  <div class="heading"><h1 id="benchTitle">流光 · 本机渲染测速</h1><button id="endBench" class="text">关闭</button></div>
+  <p class="benchIntro">同一组行车镜头，输出 466 × 466 的 RGB565 图像。每帧耗时越短越好。</p>
+  <div id="benchResults" aria-live="polite"></div>
+  <p class="benchInfo">仅测当前浏览器，未计入屏幕传输、蓝牙和公共界面。A3D 版同时简化了模型与光效，结果不能直接换算成 ESP32-S3 帧率。</p>
+  <div class="benchFoot"><span id="benchState" role="status"></span><button id="testAgain" class="btn solid">重新测速</button></div>
+</dialog>
+<dialog id="collection" aria-labelledby="collectionTitle">
+  <div class="libraryHead"><h2 id="collectionTitle">表盘库</h2><button class="iconbtn" id="closeCollection" aria-label="关闭表盘库"><i data-i="cross"></i></button></div>
+  <p class="librarySub">点击表盘即可切换，当前的车速、挡位和电量会保留。</p>
+  <div id="cards"></div>
+  <div id="faceStatus" role="status" hidden></div>
+  <div class="libraryTools"><button id="exportFace" class="text">导出模板</button><button id="starter" class="text">下载夏日圆盘</button></div>
+</dialog>
+<div role="status" id="toast" hidden></div>
+<div id="loading">正在加载表盘…</div>
+<img hidden id="frontReference" alt="" src="data:image/png;base64,__FRONT_REFERENCE__">
+<script id="wasm" type="application/octet-stream">__BINARY__</script>
+<script>/*SCRIPT*/</script>
+<!--Project license and credits
+__LICENSES__
+-->
+</body></html>

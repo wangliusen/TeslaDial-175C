@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>TeslaDial · 录入车架号</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf5f2;color:#132d26;font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(100%,450px);margin:auto;padding:8vh 22px 25px}
+header,section,footer{display:flex;align-items:center;gap:9px}
+header{font-size:20px;font-weight:700;letter-spacing:-.6px}
+svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:1.3em;height:1.3em;color:#008365}
+form{background:#fff;padding:26px 20px;border-radius:25px;margin:24px 0;box-shadow:0 10px 24px #174c3908}
+label{color:#008469;font-weight:600;font-size:13px}
+h1{font-size:26px;letter-spacing:-1px;line-height:1.3;margin:13px 0 10px}
+p{margin:0 0 20px;color:#627870;font-size:15px}
+input,button{font:inherit;border:0;width:100%;padding:14px 10px;border-radius:13px}
+input{border:1px solid #bacdc7;font:clamp(16px,4.7vw,20px)/1.2 ui-monospace,monospace;color:#133930;background:#fcfefd}
+input:focus{outline:2px solid #009677;outline-offset:1px}
+section{justify-content:space-between;color:#607871;font-size:13px;margin:9px 0 24px}
+button{background:#007c60;color:white;font-weight:600;cursor:pointer}
+button:disabled{background:#b2d2c7;color:#244a3e}
+footer{font-size:13px;color:#49645c;justify-content:center}
+</style>
+<main>
+<header><svg viewBox="0 0 24 24"><path d="M3.5 19a11 11 0 1 1 17 0M6 15a6.4 6.4 0 0 1 6-8M12 14l5-6"/><circle cx="12" cy="14" r="1.6"/></svg>TeslaDial</header>
+<form method="post" action="/vin" autocomplete="off">
+<input type="hidden" name="token" value="@@TOKEN@@">
+<label for="vin">车辆连接　/　VIN</label>
+<h1>粘贴车架号</h1>
+<p>从 Tesla App 复制 17 位 VIN，或用手机识别车机「软件」页上的车架号。</p>
+<input id="vin" name="vin" type="text" required autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="长按此处粘贴 VIN" aria-describedby="hint">
+<section><span id="hint" aria-live="polite">发送后请在圆屏上核对</span><span id="count">0 / 17</span></section>
+<button id="send" type="submit">发送到仪表</button>
+</form>
+<footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>仅发送至本机，热点随后关闭</footer>
+</main>
+<script>
+const v=document.getElementById('vin'),send=document.getElementById('send'),hint=document.getElementById('hint')
+function check(){
+ const n=v.selectionStart,clean=s=>s.normalize('NFKC').replace(/[\s-]+/g,'').toUpperCase()
+ const before=clean(v.value.slice(0,n)),s=clean(v.value)
+ if(s!==v.value){v.value=s;v.setSelectionRange(before.length,before.length)}
+ const ok=/^[A-HJ-NPR-Z0-9]{17}$/.test(s)
+ document.getElementById('count').textContent=s.length+' / 17'
+ send.disabled=!ok
+ hint.textContent=ok?'格式正确，请核对后发送':/[^A-HJ-NPR-Z0-9]/.test(s)?'请检查字符，不能含 I、O、Q':s.length>17?'超过 17 位，请检查':s.length?'还差 '+(17-s.length)+' 位':'发送后请在圆屏上核对'
+ hint.style.color=ok?'#007c60':s.length?'#a54816':'#607871'
+}
+v.addEventListener('input',check)
+window.addEventListener('pageshow',check)
+check()
+</script></html>

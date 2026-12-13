@@ -1,0 +1,489 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TeslaDial v1",
+  "type": "object",
+  "properties": {
+    "format": {
+      "enum": [
+        "tesladial/1"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,22}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,10}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "layers": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 16,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "speed"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 217,
+                "maximum": 249
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 177,
+                "maximum": 210
+              },
+              "size": {
+                "enum": [
+                  112,
+                  160,
+                  212,
+                  232
+                ]
+              },
+              "triple": {
+                "enum": [
+                  112,
+                  160,
+                  212
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "size",
+              "triple",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "gear"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 172,
+                "maximum": 294
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 55,
+                "maximum": 90
+              },
+              "style": {
+                "enum": [
+                  "pill",
+                  "outline",
+                  "text"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "style",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "energy"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 203,
+                "maximum": 263
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 369,
+                "maximum": 391
+              },
+              "size": {
+                "enum": [
+                  30,
+                  40,
+                  52
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "size",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "power"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 210,
+                "maximum": 256
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 295,
+                "maximum": 315
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 110,
+                "maximum": 300
+              },
+              "style": {
+                "enum": [
+                  "line",
+                  "segments"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "width",
+              "style",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "arc"
+              },
+              "radius": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 228
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 18
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 359
+              },
+              "sweep": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 360
+              },
+              "source": {
+                "enum": [
+                  "fixed",
+                  "speed",
+                  "soc",
+                  "power",
+                  "regen",
+                  "range"
+                ]
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "radius",
+              "width",
+              "start",
+              "sweep",
+              "source",
+              "max",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "ticks"
+              },
+              "radius": {
+                "type": "integer",
+                "minimum": 24,
+                "maximum": 228
+              },
+              "length": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 20
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 359
+              },
+              "sweep": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 360
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 72
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "radius",
+              "length",
+              "start",
+              "sweep",
+              "count",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "bar"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 465
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 465
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 466
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 80
+              },
+              "corner": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 40
+              },
+              "source": {
+                "enum": [
+                  "fixed",
+                  "speed",
+                  "soc",
+                  "power",
+                  "regen",
+                  "range"
+                ]
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "width",
+              "height",
+              "corner",
+              "source",
+              "max",
+              "color"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "clock"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 102,
+                "maximum": 364
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 56,
+                "maximum": 297
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[a-fA-F0-9]{6}$"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "color"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "speed"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "gear"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "energy"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "power"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "clock"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "minContains": 0,
+          "maxContains": 1
+        }
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "name",
+    "revision",
+    "layers"
+  ],
+  "additionalProperties": false
+}

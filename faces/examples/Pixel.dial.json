@@ -1,0 +1,44 @@
+{
+  "format": "tesladial/2",
+  "id": "studio.pixel",
+  "name": "Pixel",
+  "title": "像素琥珀",
+  "revision": 1,
+  "font": {
+    "0": "fffffffffffff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00fffffffffffff",
+    "1": "00f000f000f00ff00ff00ff000f000f000f000f000f000f000f000f000f000f000f00fff0fff0fff",
+    "2": "ffffffffffff000f000f000f000f000f000ffffffffff000f000f000f000f000f000ffffffffffff",
+    "3": "ffffffffffff000f000f000f000f000f000fffffffff000f000f000f000f000f000fffffffffffff",
+    "4": "f00ff00ff00ff00ff00ff00ff00ff00ff00fffffffff000f000f000f000f000f000f000f000f000f",
+    "5": "fffffffffffff000f000f000f000f000f000ffffffff000f000f000f000f000f000fffffffffffff",
+    "6": "fffffffffffff000f000f000f000f000f000fffffffff00ff00ff00ff00ff00ff00fffffffffffff",
+    "7": "ffffffffffff000f000f000f000f000f000f00f000f000f000f000f00f000f000f000f000f000f00",
+    "8": "fffffffffffff00ff00ff00ff00ff00ff00ffffffffff00ff00ff00ff00ff00ff00fffffffffffff",
+    "9": "fffffffffffff00ff00ff00ff00ff00ff00fffffffff000f000f000f000f000f000fffffffffffff",
+    "P": "fff0fff0fff0f00ff00ff00ff00ff00ff00ffff0fff0f000f000f000f000f000f000f000f000f000"
+  },
+  "style": {
+    "height": 158,
+    "triple": 125,
+    "stagger": 0,
+    "depth": 0,
+    "float": 0,
+    "fadeMs": 190,
+    "park": "speed",
+    "energy": "bottom",
+    "energySize": 40,
+    "ticks": 0,
+    "needle": 0,
+    "maxSpeed": 200,
+    "glow": 55,
+    "top": "#fff5dd",
+    "bottom": "#ffab63",
+    "scale": "#686773"
+  },
+  "colors": [
+    {
+      "speed": 0,
+      "color": "#ff7422"
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+#include "pointer.hpp"
+#include <cassert>
+#include <cstdio>
+using namespace dial;
+
+int main() {
+    Pointer input;
+    Tap home{{}, Screen::Home, haloFace, true}, out{};
+    input.press(233, 411);
+    assert(!input.release(out));
+    for (int level : {0, 900, -900, 1210, 1800, -427}) {
+        Pose pose{level};
+        Glass glass;
+        glass.set(pose);
+        auto p = glass.project(233, 411);
+        input.show(home, pose);
+        input.press(p.x, p.y);
+        input.press(p.x + 1, p.y);
+        assert(input.release(out) && out.matches(home));
+        assert(std::abs(out.point.x - 233) < 2 && std::abs(out.point.y - 411) < 2);
+        assert(!input.release(out));
+        input.press(p.x, p.y);
+        input.cancel();
+        assert(!input.release(out));
+        input.press(p.x, p.y);
+        input.press(233, 233);
+        input.press(p.x, p.y);
+        assert(!input.release(out));
+        for (auto next : {Tap{{}, Screen::Menu, haloFace, true}, Tap{{}, Screen::Home, jadeFace, true},
+                          Tap{{}, Screen::Home, haloFace, false}}) {
+            input.press(p.x, p.y);
+            input.show(next, pose);
+            input.show(home, pose);
+            assert(!input.release(out));
+        }
+    }
+    for (int angle : {0, 900, -900, 1800, 510}) {
+        Glass g;
+        g.set({angle});
+        auto a = g.project(128, 230), b = g.project(325, 238);
+        input.show(home, {angle});
+        input.press(a.x, a.y, 1000);
+        assert(!input.missingReport(1020, out));
+        input.press(b.x, b.y, 1030);
+        assert(input.release(out) && out.swipe == -1 && !input.release(out));
+        input.press(b.x, b.y, 1100);
+        input.press(a.x, a.y, 1150);
+        assert(input.missingReport(1210, out) && out.swipe == 1);
+        auto c = g.project(233, 345), d = g.project(232, 120);
+        input.press(c.x, c.y);
+        assert(!input.preview(out));
+        input.press(d.x, d.y);
+        assert(input.preview(out) && out.slide == LightSlide::Preview && out.lift > 220);
+        assert(!input.preview(out));
+        assert(input.release(out) && out.slide == LightSlide::Commit && out.lift > 220 && !out.swipe);
+        input.press(d.x, d.y);
+        input.press(c.x, c.y);
+        assert(input.release(out) && out.slide == LightSlide::Commit && out.lift < -220);
+        input.press(c.x, c.y);
+        input.press(d.x, d.y);
+        assert(input.preview(out));
+        input.cancel();
+        assert(input.release(out) && out.slide == LightSlide::Cancel);
+        input.show({{}, Screen::Menu, haloFace, true}, {angle});
+        input.press(c.x, c.y);
+        input.press(d.x, d.y);
+        assert(!input.preview(out) && !input.release(out));
+        input.press(a.x, a.y);
+        input.press(b.x, b.y);
+        assert(!input.release(out));
+    }
+    input.show(home, {});
+    input.press(200, 200);
+    input.press(200, 310);
+    assert(input.preview(out));
+    input.press(200, 200);
+    assert(input.preview(out) && !out.lift);
+    assert(input.release(out) && out.slide == LightSlide::Cancel);
+    input.press(200, 200, 0);
+    input.press(200, 200, 1500);
+    assert(input.release(out) && !out.swipe);
+    for (auto end : {Point{250, 200}, Point{320, 265}, Point{200, 239}, Point{280, 300}}) {
+        input.press(200, 200);
+        input.press(end.x, end.y);
+        assert(!input.release(out));
+    }
+    std::puts("PASS bidirectional swipes, rotation, missing reports, no long press, short and vertical drags");
+    std::puts("PASS single taps, installation angles, transfer gating, drag, page changes and read failures");
+}

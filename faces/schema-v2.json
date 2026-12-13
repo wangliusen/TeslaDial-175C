@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TeslaDial v2",
+  "type": "object",
+  "properties": {
+    "format": {
+      "enum": [
+        "tesladial/2"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]{0,22}$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,10}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "style": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "minimum": 112,
+          "maximum": 212
+        },
+        "triple": {
+          "type": "integer",
+          "minimum": 96,
+          "maximum": 160
+        },
+        "stagger": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "float": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "fadeMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400
+        },
+        "park": {
+          "enum": [
+            "speed",
+            "letter"
+          ]
+        },
+        "energy": {
+          "enum": [
+            "top",
+            "bottom"
+          ]
+        },
+        "energySize": {
+          "enum": [
+            30,
+            40,
+            52
+          ]
+        },
+        "ticks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120
+        },
+        "needle": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maxSpeed": {
+          "type": "integer",
+          "minimum": 40,
+          "maximum": 320
+        },
+        "glow": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "top": {
+          "type": "string",
+          "pattern": "^#[a-fA-F0-9]{6}$"
+        },
+        "bottom": {
+          "type": "string",
+          "pattern": "^#[a-fA-F0-9]{6}$"
+        },
+        "scale": {
+          "type": "string",
+          "pattern": "^#[a-fA-F0-9]{6}$"
+        },
+        "background": {
+          "enum": [
+            "glass",
+            "black"
+          ]
+        },
+        "motion": {
+          "enum": [
+            "standard",
+            "digits"
+          ]
+        }
+      },
+      "required": [
+        "height",
+        "triple",
+        "stagger",
+        "depth",
+        "float",
+        "fadeMs",
+        "park",
+        "energy",
+        "energySize",
+        "ticks",
+        "needle",
+        "maxSpeed",
+        "glow",
+        "top",
+        "bottom",
+        "scale"
+      ],
+      "additionalProperties": false
+    },
+    "colors": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "properties": {
+          "speed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 320
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[a-fA-F0-9]{6}$"
+          }
+        },
+        "required": [
+          "speed",
+          "color"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "font": {
+      "oneOf": [
+        {
+          "const": "round"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "0": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "1": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "2": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "3": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "4": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "5": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "6": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "7": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "8": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "9": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            },
+            "P": {
+              "type": "string",
+              "pattern": "^[a-fA-F0-9]{80}$"
+            }
+          },
+          "required": [
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "P"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "id",
+    "name",
+    "revision",
+    "style",
+    "colors",
+    "font"
+  ],
+  "additionalProperties": false
+}

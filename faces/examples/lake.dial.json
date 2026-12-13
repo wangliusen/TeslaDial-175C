@@ -1,0 +1,13 @@
+{
+  "format": "tesladial/1",
+  "id": "demo.lake",
+  "name": "Lake",
+  "title": "青湖",
+  "author": "Demo",
+  "revision": 1,
+  "layers": [
+    {"type":"gear", "x":233, "y":61, "style":"outline", "color":"#58EFC7"},
+    {"type":"speed", "x":233, "y":198, "size":232, "triple":212, "color":"#F5F8FA"},
+    {"type":"energy", "x":233, "y":381, "size":52, "color":"#58EFC7"}
+  ]
+}
