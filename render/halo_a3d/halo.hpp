@@ -24,6 +24,11 @@ struct Input {
     // unused pixels at either end. A null mask requests the full square.
     const uint8_t *insets = nullptr;
     bool energyArc = true;
+#ifdef HALO_SCANLINE
+    bool scanline = true;
+#else
+    bool scanline = false;
+#endif
 };
 struct Result {
     int tapX = 0, tapY = 0; // projected battery target before installation rotation

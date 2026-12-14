@@ -85,6 +85,7 @@ class StripLight {
     static unsigned index(uint32_t p) { return p & 4095; }
 
   public:
+    Row *workspace() { return grid; }
     struct Pair {
         uint32_t top, bottom;
     };

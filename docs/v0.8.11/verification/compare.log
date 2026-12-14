@@ -1,0 +1,2 @@
+frames=262 samples=46551112 differing=537 meanMaxChannelError=0.0001 worstFramePixelsOver32=0
+PASS S3 strip parity, screen rotation, energy taps and demo scenes

@@ -257,7 +257,7 @@ void Ui::begin(const Snapshot &s, int light, int64_t now, Preferences prefs, Mou
     effect_ = {};
     calibrated_ = unsaved_ = false;
     prefs_ = prefs.valid() ? prefs : Preferences{};
-    demo_ = waiting_ = dim_ = sleeping_ = asleep_ = false;
+    demo_ = waiting_ = dim_ = sleeping_ = asleep_ = manualOff_ = false;
     scene_ = 0;
     now_ = lastTouch_ = now;
     state_ = s;
@@ -338,8 +338,10 @@ bool Ui::update(const Snapshot &s, int64_t now) {
     if (sleeping != sleeping_) {
         sleeping_ = sleeping;
         lastTouch_ = now;
-        if (!sleeping && s.stage == Stage::Live)
+        if (!sleeping && s.stage == Stage::Live) {
+            manualOff_ = false; // A new trip after confirmed standby wakes the dial.
             go(Screen::Home);
+        }
         dirty_ = true;
     }
     clock.sync(s.vehicleUtc, now);
@@ -356,8 +358,8 @@ bool Ui::update(const Snapshot &s, int64_t now) {
         ((sleeping_ && !demo_) || page_ == Screen::ClockPreview) && now - lastTouch_ >= clock.timeout * 60000LL;
     if (expired && page_ != Screen::Home && page_ != Screen::ClockPreview)
         go(Screen::Home);
-    if (expired != asleep_) {
-        asleep_ = expired;
+    if ((expired || manualOff_) != asleep_) {
+        asleep_ = expired || manualOff_;
         dirty_ = true;
     }
     if (!asleep_ && (showingClock() || page_ == Screen::Clock || page_ == Screen::Light)) {
@@ -423,11 +425,27 @@ Request Ui::slideLight(int lift, LightSlide phase, int64_t now) {
     }
     return r;
 }
+void Ui::sideKey(SideKey key, int64_t now) {
+    if (key == SideKey::Power) {
+        now_ = lastTouch_ = now;
+        manualOff_ = !asleep_;
+        asleep_ = manualOff_;
+        dim_ = false;
+        dragLight_ = -1;
+        lightUntil_ = 0;
+        dirty_ = true;
+    } else if (key == SideKey::Next && !asleep_ && page_ == Screen::Home && !waiting_ &&
+               (demo_ || state_.stage == Stage::Live)) {
+        // Match a left swipe, even if the parked screen has dimmed.
+        dim_ = false;
+        touch(0, 0, now, 1);
+    }
+}
 Request Ui::touch(int x, int y, int64_t now, int swipe) {
     Request r;
     now_ = lastTouch_ = now;
     if (dim_ || asleep_) {
-        asleep_ = false;
+        asleep_ = manualOff_ = false;
         dim_ = false;
         dirty_ = true;
         return r;

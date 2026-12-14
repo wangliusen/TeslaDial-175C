@@ -12,6 +12,7 @@ struct Tap {
     int swipe = 0;
     LightSlide slide = LightSlide::None;
     int lift = 0;
+    SideKey key = SideKey::None;
     bool matches(const Tap &b) const { return page == b.page && face == b.face && demo == b.demo; }
 };
 

@@ -3,6 +3,7 @@
 #if defined(ESP_PLATFORM) || defined(HALO_FAST_LIGHT)
 #define HALO_STRIP_LIGHT
 #include "light.hpp"
+#include "scanline.hpp"
 #else
 #include <backends/soft/a3d_soft_backend.h>
 #endif
@@ -620,6 +621,7 @@ struct Renderer::State {
     Mesh mesh;
     a3d::TileBinner bins;
 #ifdef HALO_STRIP_LIGHT
+    Scanline::Bins<faces> buckets;
     Digits digits;
     StripLight::Pair palette[tex * tex];
     // Separate strips tolerate gaps left by the short-lived Wi-Fi stacks.
@@ -639,9 +641,6 @@ struct Renderer::State {
     bool ready = false;
     int lastHue = -1;
     State() {
-        if (!bins.configure(side, side, side, strip, faces, vertices))
-            return;
-        bins.setCulling(1);
 #ifdef HALO_STRIP_LIGHT
         for (auto &light : lights) {
 #ifdef ESP_PLATFORM
@@ -660,6 +659,9 @@ struct Renderer::State {
                 return;
         }
 #else
+        if (!bins.configure(side, side, side, strip, faces, vertices))
+            return;
+        bins.setCulling(1);
         // Render interpolated shade indices, then quantize the material
         // with stable 2x2 ordered dithering before the crisp HUD pass.
         for (int i = 0; i < tex * tex; ++i)
@@ -738,8 +740,56 @@ struct Renderer::State {
         const auto hue = hues[std::clamp(in.speed, 0, 240)];
         int h = in.over ? 28 : int(hue.guide) + in.hueOffset;
         Tint tint(h);
-        material(h, tint);
         float angle = start + sweep * unit(in.speed / 240.f);
+#ifdef HALO_STRIP_LIGHT
+        if (in.scanline) {
+            // Palette depends only on hue. The other core computes geometry
+            // concurrently, and both complete before either reads the palette.
+            auto prepare = [&](unsigned index) {
+                if (index) {
+                    material(h, tint);
+                    return;
+                }
+                mesh.shape(cam, angle, unit(in.speed / 11.f));
+                Scanline::project(points, mesh.xyz, mesh.uv, mesh.used, cam.m);
+                buckets.build(points, mesh.ix, mesh.count);
+            };
+            if (split && h != lastHue)
+                split([](void *p, unsigned j) { (*static_cast<decltype(prepare) *>(p))(j); }, &prepare);
+            else {
+                material(h, tint);
+                prepare(0);
+            }
+            Result result{0, 0, mesh.count, (side + strip - 1) / strip, cam.yaw, cam.pitch};
+            const auto alarm = Tint(hue.redline + in.hueOffset).at(235);
+            auto band = [&](unsigned index) {
+                // Core 1 also feeds the panel. Give it the smaller lower band.
+                static_assert(strip == 20 && side == 466);
+                const int middle = split ? 13 * strip : side;
+                int first = index ? middle : 0, end = index ? side : middle;
+                Scanline::draw(dst, stride, first, end, in.insets, points, mesh.ix, buckets,
+                               lights[index]->workspace(), palette);
+                Result hit{};
+                Ink{dst, stride, cam, first, end, digits}.overlay(in, hit, angle, tint, alarm);
+                if (!index) {
+                    result.tapX = hit.tapX;
+                    result.tapY = hit.tapY;
+                }
+            };
+            if (split)
+                split([](void *p, unsigned j) { (*static_cast<decltype(band) *>(p))(j); }, &band);
+            else
+                band(0);
+            return result;
+        }
+        // No A3D bin storage is needed on the scanline path.
+        if (!bins.tileCount()) {
+            if (!bins.configure(side, side, side, strip, faces, vertices))
+                return {};
+            bins.setCulling(1);
+        }
+#endif
+        material(h, tint);
         mesh.shape(cam, angle, unit(in.speed / 11.f));
         if (!bins.bin(mesh.xyz, mesh.used, mesh.ix, mesh.count, cam.m))
             return {};

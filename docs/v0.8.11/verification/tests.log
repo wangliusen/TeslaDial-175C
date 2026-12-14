@@ -1,0 +1,38 @@
+PASS VIN form, DNS, cancel, fallback, timeout, retry, enrollment gate and state change
+PASS round panel, aligned strips, all visible RGB565 pixels, 355352 bytes/frame
+PASS rotation damage, 240 frames at 6 angles
+PASS BOOT debounce and held release, AXP2101 ID, isolated short press and failed ACK
+PASS bidirectional swipes, rotation, missing reports, no long press, short and vertical drags
+PASS single taps, installation angles, transfer gating, drag, page changes and read failures
+PASS lock at boot and while parked, one hour idle, sleep, failed checks, unlock, D/R/N, reconnect
+PASS battery merge, range conversion, partial, zero, invalid and stale readings
+PASS range-only and both missing, cached fields do not cancel retries, preferred range and estimate
+PASS SOC recovery, independent expiry, usable SOC, zero, stale and limited charge retry
+PASS drive cadence, one request, stale and out-of-order samples, P to D
+PASS  speed, gear, local percent/range toggles, VIN, pairing, recovery, menus, movement, dimming, unbind
+Full turns, 27 degree pitch, max synthetic residual 0.500244 deg
+PASS  3D tilt, 2520 perspective projections and touch round trips, QMI unpack, orientation, sustained accelerations, tilted installation, motion limits, lost/flat data, calibration, warning gating, touch mapping, demo isolation and preview
+PASS offline demo, repeated scans, sleep restoration, unavailable vehicle, live P and D reconnect
+PASS live brightness swipe, manual save on lift, clamp, cancellation and next schedule
+PASS automatic brightness, all 1440 minutes, clock fallback, 1.2s fade, band editor, cancel, restore
+PASS calendar 2020-2099, midnight, standby across retries, manual and automatic time, touch and live wake
+PASS direct demo menu, driving and telemetry loss interlocks
+PASS two 20s demo loops, projected touch, menu, manual scenes, restore, gear and disconnect exit
+PASS side buttons: demo, menu, drive, screen off, touch wake, standby timeout and unlock
+PASS A3D frame extent, 15 strips, pose, reproducibility, colour and range through -1..260
+PASS A3D frame extent, 24 strips, pose, reproducibility, colour and range through -1..260
+PASS S3 strip parity, screen rotation, energy taps and demo scenes
+OK studio.halo Halo r1 692 bytes
+OK studio.jade Jade r1 692 bytes
+OK studio.summer Summer r4 692 bytes
+OK studio.pixel Pixel r1 692 bytes
+OK studio.summer Summer r4 692 bytes
+PASS SDK v1, catalogs, Tide, frame, 17 invalid manifest cases
+PASS SDK v2, round font, user bitmap, speed palette and malformed files
+PASS v2 legacy storage, mixed slots, menus, cold boot, parking, missing data, fades, motion, range taps and corrupted payloads
+PASS moving D/R/N both swipes, menu lock, no standby or offline swipe, slots unchanged
+PASS swipe through all seven faces, menu demo, persistent choice and temporary selection restore
+PASS face catalog, views, v1 serial frames, CRC and type checks, no import button, movement, NVS mock, reboot, capacity, demo isolation, all builtin and imported layouts
+PASS Summer 420 partial frames at 0 tenths, sky parity and settled full-frame parity
+PASS Summer 420 partial frames at 120 tenths, sky parity and settled full-frame parity
+PASS Pixel 420 partial frames at 0 tenths, sky parity and settled full-frame parity

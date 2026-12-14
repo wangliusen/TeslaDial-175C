@@ -371,4 +371,61 @@ int main(int argc, char **argv) {
     std::puts("PASS direct demo menu, driving and telemetry loss interlocks");
     std::puts(
         "PASS two 20s demo loops, projected touch, menu, manual scenes, restore, gear and disconnect exit");
+    auto key = [&](SideKey k) {
+        ui.sideKey(k, now);
+        frame(100);
+    };
+    live = {};
+    ui = Ui{};
+    ui.begin(live, 75, now);
+    key(SideKey::Next);
+    assert(ui.screen() == Screen::Welcome && ui.face() == 0);
+    tap(233, 392);
+    key(SideKey::Next);
+    assert(ui.demo() && ui.face() == 1);
+    key(SideKey::Power);
+    frame(5000);
+    assert(ui.asleep() && !ui.wantsImu() && !ui.brightness());
+    key(SideKey::Next);
+    assert(ui.asleep() && ui.face() == 1);
+    key(SideKey::Power);
+    assert(!ui.asleep() && ui.demo() && ui.face() == 1 && ui.brightness() == 75);
+    live = sample(0);
+    live.known = true;
+    live.drive.speed = 0;
+    live.drive.gear = 'P';
+    frame(100);
+    assert(!ui.demo() && ui.face() == 0);
+    tap(233, 233);
+    key(SideKey::Next);
+    assert(ui.screen() == Screen::Menu && ui.face() == 0);
+    live.drive.speed = 35;
+    live.drive.gear = 'D';
+    frame(100);
+    for (int i : {1, 2, 0}) {
+        key(SideKey::Next);
+        assert(ui.screen() == Screen::Home && ui.face() == i);
+    }
+    key(SideKey::Power);
+    live.drive.speed = 42;
+    frame(2100);
+    assert(ui.asleep());
+    tap(233, 233);
+    assert(!ui.asleep() && ui.face() == 0 && ui.screen() == Screen::Home);
+    live.stage = Stage::Standby;
+    frame(301000);
+    frame(301000);
+    assert(ui.asleep());
+    key(SideKey::Power);
+    assert(!ui.asleep() && ui.showingClock());
+    key(SideKey::Next);
+    assert(ui.face() == 0 && ui.showingClock());
+    key(SideKey::Power);
+    live.stage = Stage::Scanning;
+    frame(1000);
+    assert(ui.asleep());
+    live.stage = Stage::Live;
+    frame(100);
+    assert(!ui.asleep() && !ui.showingClock());
+    puts("PASS side buttons: demo, menu, drive, screen off, touch wake, standby timeout and unlock");
 }

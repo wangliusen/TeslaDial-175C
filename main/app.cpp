@@ -7,6 +7,8 @@
 #include "nvs.h"
 #include "esp_lcd_touch_cst9217.h"
 #include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "side_keys.hpp"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "ui.hpp"
@@ -133,12 +135,44 @@ void sampleTouch(Pointer &input) {
     }
     xQueueSend(gestures, &tap, 0);
 }
+struct PmuBus {
+    i2c_master_dev_handle_t device = nullptr;
+    bool open() {
+        i2c_device_config_t config{};
+        config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+        config.device_address = 0x34;
+        config.scl_speed_hz = 400000;
+        return i2c_master_bus_add_device(bsp_i2c_get_handle(), &config, &device) == ESP_OK;
+    }
+    bool read(uint8_t reg, uint8_t &value) {
+        return i2c_master_transmit_receive(device, &reg, 1, &value, 1, 10) == ESP_OK;
+    }
+    bool write(uint8_t reg, uint8_t value) {
+        const uint8_t data[] = {reg, value};
+        return i2c_master_transmit(device, data, sizeof data, 10) == ESP_OK;
+    }
+};
 void present(void *) {
     Pointer input;
+    BootButton boot;
+    PowerButton power;
+    PmuBus pmu;
+    const bool hasPmu = pmu.open();
+    if (hasPmu)
+        power.poll(pmu, nowMs());
+    ESP_LOGW("dial", "side keys: BOOT GPIO0, PWR AXP2101 %s", power.ready() ? "ready" : "unavailable");
     int64_t nextTouch = 0;
     auto poll = [&] {
         int64_t now = nowMs();
         if (now >= nextTouch) {
+            const bool next = boot.sample(gpio_get_level(GPIO_NUM_0) == 0, now);
+            const bool toggle = hasPmu && power.poll(pmu, now);
+            if (toggle || next) {
+                Tap key{};
+                key.key = toggle ? SideKey::Power : SideKey::Next;
+                input.cancel();
+                xQueueSend(gestures, &key, 0); // Never block the DMA owner.
+            }
             sampleTouch(input);
             nextTouch = now + 15;
         }
@@ -178,10 +212,20 @@ Tap page() {
     return {{}, ui.screen(), ui.face(), ui.demo()};
 }
 void handle(const Tap &click) {
+    if (click.key != SideKey::None) {
+        const int before = ui.face();
+        const bool demo = ui.demo();
+        ui.sideKey(click.key, nowMs());
+        saveFaceChoice(ui, before, demo);
+        ESP_LOGW("dial", "key %s: screen=%s slot=%d", click.key == SideKey::Power ? "PWR" : "BOOT",
+                 ui.asleep() ? "off" : "on", ui.face());
+        return;
+    }
     // A timed-out menu can still be the last transmitted page. Consume its
     // first touch solely to wake the panel, without dispatching a stale action.
     if (ui.asleep()) {
-        ui.touch(0, 0, nowMs());
+        if (click.slide == LightSlide::None && !click.swipe)
+            ui.touch(0, 0, nowMs());
         return;
     }
     if (!click.matches(page()))
@@ -269,7 +313,7 @@ void repaint(const Tap *click) {
     static bool retained = false;
     const bool rotateDigits = motion && digitsOnly && wanted.level && ui.screen() == Screen::Home;
     if (dirty) {
-        if (retained != rotateDigits)
+        if (wake || retained != rotateDigits)
             ui.invalidatePlate();
         if (!retained || !rotateDigits)
             source = spare();
@@ -315,6 +359,8 @@ extern "C" void app_main() {
     bsp_display_config_t screen{bytes};
     ESP_ERROR_CHECK(bsp_display_new(&screen, &lcd, &io));
     initTouch();
+    ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT));
+    ESP_ERROR_CHECK(gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY));
     ESP_ERROR_CHECK(bsp_display_brightness_init());
     for (auto &d : dma) {
         d = static_cast<uint32_t *>(heap_caps_aligned_alloc(64, bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
@@ -349,7 +395,10 @@ extern "C" void app_main() {
     startFaces(ui);
     beginClock();
     ui.enablePhone();
-    ESP_LOGW("dial", "v0.8.9 scheduled brightness=%d levels=%d/%d/%d/%d", ui.plan.automatic, ui.plan.percent[0],
+#ifdef HALO_SCANLINE
+    ESP_LOGW("dial", "Halo renderer: scanline");
+#endif
+    ESP_LOGW("dial", "v0.8.11 scheduled brightness=%d levels=%d/%d/%d/%d", ui.plan.automatic, ui.plan.percent[0],
              ui.plan.percent[1], ui.plan.percent[2], ui.plan.percent[3]);
     ESP_LOGW("dial", "UI ready, VIN setup available, face slot=%d, engine=%s", ui.face(),
              shelf().at(ui.face()).motion() ? "v2" : "classic");
@@ -367,7 +416,12 @@ extern "C" void app_main() {
             touched = xQueueReceive(gestures, &click, pdMS_TO_TICKS(125)) == pdTRUE;
             continue;
         }
-        const bool fast = !ui.showingClock() && ui.screen() == Screen::Home && shelf().at(ui.face()).motion();
+        const bool dialActive = !ui.showingClock() && ui.screen() == Screen::Home;
+#ifdef HALO_SCANLINE
+        const bool fast = dialActive && (ui.face() == haloFace || shelf().at(ui.face()).motion());
+#else
+        const bool fast = dialActive && shelf().at(ui.face()).motion();
+#endif
         if (!next || touched || start - next > 50000)
             next = start;
         const unsigned hz = fast && ui.digitsOnly() ? 66 : fast ? 60 : 30;

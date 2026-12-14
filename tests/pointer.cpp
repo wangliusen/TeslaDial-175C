@@ -1,9 +1,47 @@
 #include "pointer.hpp"
+#include "side_keys.hpp"
 #include <cassert>
 #include <cstdio>
 using namespace dial;
 
 int main() {
+    BootButton boot;
+    assert(!boot.sample(true, 0) && !boot.sample(false, 110) && !boot.sample(false, 150));
+    assert(!boot.sample(true, 200) && !boot.sample(false, 208) && !boot.sample(false, 240));
+    assert(!boot.sample(true, 300) && !boot.sample(true, 330) && !boot.sample(true, 2000));
+    assert(!boot.sample(false, 2010) && !boot.sample(true, 2020) && !boot.sample(false, 2028));
+    assert(boot.sample(false, 2060) && !boot.sample(false, 2090));
+    struct TestBus {
+        uint8_t id = 0, enabled = 0x82, flags = 0xcc;
+        bool ack = true;
+        bool read(uint8_t reg, uint8_t &out) {
+            assert(reg == 3 || reg == 0x41 || reg == 0x49);
+            out = reg == 3 ? id : reg == 0x41 ? enabled : flags;
+            return true;
+        }
+        bool write(uint8_t reg, uint8_t value) {
+            if (reg == 0x41)
+                enabled = value;
+            else {
+                assert(reg == 0x49 && value == 8);
+                if (!ack)
+                    return false;
+                flags &= ~value;
+            }
+            return true;
+        }
+    } pmu;
+    PowerButton power;
+    assert(!power.poll(pmu, 0) && !power.ready() && pmu.flags == 0xcc && pmu.enabled == 0x82);
+    pmu.id = 0x4a;
+    assert(!power.poll(pmu, 2000) && power.ready() && pmu.flags == 0xc4 && pmu.enabled == 0x8a);
+    assert(!power.poll(pmu, 2060));
+    pmu.ack = false;
+    pmu.flags |= 8;
+    assert(!power.poll(pmu, 2120));
+    pmu.ack = true;
+    assert(power.poll(pmu, 2180) && !power.poll(pmu, 2240) && pmu.flags == 0xc4);
+    puts("PASS BOOT debounce and held release, AXP2101 ID, isolated short press and failed ACK");
     Pointer input;
     Tap home{{}, Screen::Home, haloFace, true}, out{};
     input.press(233, 411);

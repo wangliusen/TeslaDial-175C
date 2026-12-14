@@ -1,0 +1,5 @@
+I (484) boot: Loaded app from partition at offset 0x10000
+W (2557) dial: side keys: BOOT GPIO0, PWR AXP2101 ready
+W (2635) dial: Halo renderer: scanline
+W (2635) dial: v0.8.11 scheduled brightness=0 levels=60/100/50/20
+W (2635) dial: UI ready, VIN setup available, face slot=2, engine=v2

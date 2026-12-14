@@ -12,3 +12,9 @@ target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage)
 # Locally relax floating point only for the bounded rendering coordinates.
 # IMU validation and telemetry must retain normal finite/NaN handling.
 set_source_files_properties("../render/halo_a3d/halo.cpp" PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
+
+# Set TESLADIAL_SCANLINE=OFF at configure time for the original A3D renderer.
+option(TESLADIAL_SCANLINE "Use the S3 scanline 3D renderer for Halo" ON)
+if(TESLADIAL_SCANLINE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE HALO_SCANLINE=1)
+endif()

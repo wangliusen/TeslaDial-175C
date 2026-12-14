@@ -7,6 +7,7 @@
 #include <string>
 
 namespace dial {
+enum class SideKey : uint8_t { None, Power, Next };
 enum class Screen {
     Welcome,
     Vin,
@@ -84,6 +85,7 @@ class Ui {
     bool dirty() const { return dirty_; }
     const Preferences &prefs() const { return prefs_; }
     bool update(const Snapshot &s, int64_t now);
+    void sideKey(SideKey key, int64_t now);
     Request slideLight(int lift, LightSlide phase, int64_t now);
     Request touch(int x, int y, int64_t now, int swipe = 0);
     // True when the face has already applied perspective to this frame.
@@ -182,7 +184,7 @@ class Ui {
     BrightnessPlan restorePlan_, draftPlan_;
     bool planError_ = false;
     int64_t minute_ = -1;
-    bool sleeping_ = false, asleep_ = false, timeoutError_ = false;
+    bool sleeping_ = false, asleep_ = false, manualOff_ = false, timeoutError_ = false;
     int64_t lastTouch_ = 0, lastChange_ = 0, now_ = 0;
     bool dim_ = false, demo_ = false, dirty_ = true, waiting_ = false;
     std::string vin_;

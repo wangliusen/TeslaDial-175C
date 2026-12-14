@@ -6,7 +6,7 @@
 
 在圆屏主菜单打开「屏幕亮度 → 设置时段」可预览自动调光。网页调光设置只在当前预览中生效。
 
-发布版 v0.8.9 的 HTML 使用 `--summer` 构建。选中夏日圆盘可在「表盘效果」调节并导出。网页和圆屏已移除导入功能，网页不再请求 USB 串口权限。
+发布版 v0.8.11 的 HTML 使用 `--summer` 构建。选中夏日圆盘可在「表盘效果」调节并导出。网页和圆屏已移除导入功能，网页不再请求 USB 串口权限。
 
 双击输出目录中的 `TeslaDial-175C-表盘设计.html`。这是可独立运行的文件，页面不用联网，也不申请 BLE、麦克风或传感器权限。请使用示例 VIN 体验连接向导。
 
@@ -57,10 +57,11 @@ python3 web/build.py --a3d --output TeslaDial-流光-A3D.html
 node web/check-a3d.cjs TeslaDial-流光-A3D.html
 python3 web/build.py --drive --output TeslaDial-流光-G值行车.html
 node web/check-drive.cjs TeslaDial-流光-G值行车.html
-node web/check.cjs TeslaDial.html
+python3 web/build.py --summer --output TeslaDial-Release.html
+node web/check-release.cjs TeslaDial-Release.html
 ```
 
-浏览器检查需能加载 Node.js 的 Playwright 模块及 Chromium，可选用环境变量 `CHROME_PATH` 指定已安装的浏览器。测试包括场景、触摸菜单、模拟配对、转动、动效、标注、手机宽度和离线请求检查。
+浏览器检查需能加载 Node.js 的 Playwright 模块及 Chromium，可选用环境变量 `CHROME_PATH` 指定已安装的浏览器。发布版检查覆盖三款表盘、滑动切换、离线演示与退出、时钟设置、熄屏和唤醒。旧版 `check.cjs` 针对早期双表盘和旧场景列表，不适用于此发布版。
 
 安装 FFmpeg 后，可用 `node web/export-halo.cjs TeslaDial.html 预览目录` 导出黑底镜头、带外壳的增强 3D 视频、圆屏预览和手动视角动图。额外传入原片路径作为最后一个参数，还会生成左侧原片、右侧网页重绘的同步对比。对比导出按本次参考片的 720 × 1280 画幅和 30 帧每秒设置。
 
