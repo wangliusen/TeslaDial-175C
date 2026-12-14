@@ -133,10 +133,9 @@ function setupLibrary() {
     if (Array.isArray(prior?.user)) {
       for (const f of prior.user.slice(0, 4)) {
         try {
-          // Upgrade only the bundled Summer geometry. Keep the user's palette,
-          // typography, fade and motion controls intact.
-          if (packData.summerStart && f.id === packData.summer.id && f.revision < 4 && f.format === DialSDK.format2) {
-            f.style = {background: 'black', motion: 'digits', ...f.style};
+          // Keep custom colors and motion when upgrading a saved Summer preset.
+          if (f.id === packData.summer.id && f.revision < 5 && f.format === DialSDK.format2) {
+            f.style = {background: 'black', motion: 'digits', ...f.style, fadeMs: 0};
             f.revision = packData.summer.revision;
           }
           if (!library.some((a) => a.id === f.id)) putFace(f);
@@ -209,6 +208,7 @@ function syncMotionEditor(face) {
   $('fixedInk').hidden = rainbow;
   $('palette').value = rainbow ? 'speed' : 'fixed';
   $('parkMode').value = face.style.park;
+  $('effectFade').closest('.slider').hidden = face.id === packData.summer.id;
   for (const input of all('[data-effect]')) {
     const key = input.dataset.effect;
     input.value = face.style[key];

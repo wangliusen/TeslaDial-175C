@@ -52,6 +52,24 @@ const fs = require('node:fs'),
         ),
       ),
     );
+    assert.equal(manifest.style.fadeMs, 0);
+    assert(await page.evaluate(() => $('effectFade').closest('.slider').hidden));
+    // A saved R4 preset should keep its palette and motion, but lose its old fade.
+    await page.evaluate(() => {
+      const old = structuredClone(library[s.faceIndex]);
+      old.revision = 4;
+      old.style.fadeMs = 190;
+      old.style.float = 63;
+      old.colors = [{speed: 0, color: '#1357af'}];
+      localStorage.setItem(faceKey, JSON.stringify({current: old.id, user: [old]}));
+    });
+    await page.reload();
+    await page.waitForSelector('#loading[hidden]', { state: 'attached' });
+    assert.deepEqual(await page.evaluate(() => library[s.faceIndex]), {
+      ...manifest, style: {...manifest.style, float: 63},
+      colors: [{speed: 0, color: '#1357af'}],
+    });
+    console.log('PASS Summer instant speed and saved palette/motion migration');
     const check = async (...v) =>
       assert.deepEqual(
         await page.evaluate(() => [s.page, s.demo, s.faceIndex]),

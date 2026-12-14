@@ -3,12 +3,12 @@
   "id": "studio.summer",
   "name": "Summer",
   "title": "夏日圆盘",
-  "revision": 4,
+  "revision": 5,
   "font": "round",
   "style": {
     "height": 209, "triple": 159, "stagger": 32,
     "background": "black", "motion": "digits",
-    "depth": 100, "float": 50, "fadeMs": 190,
+    "depth": 100, "float": 50, "fadeMs": 0,
     "park": "letter", "energy": "top", "energySize": 40,
     "ticks": 81, "needle": 1, "maxSpeed": 200, "glow": 100,
     "top": "#ffffff", "bottom": "#faf8fa", "scale": "#686668"

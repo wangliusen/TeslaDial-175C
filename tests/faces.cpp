@@ -126,7 +126,8 @@ int main(int argc, char **argv) {
         auto firstFrame = buffer;
         assert(u.update(s, now + 10));
         draw();
-        assert(buffer != firstFrame);
+        if (name == "Pixel")
+            assert(buffer != firstFrame);
         now += 410;
         draw();
         assert(u.update(s, now + 10) == (name == "Summer"));
@@ -140,7 +141,30 @@ int main(int argc, char **argv) {
         };
         frame(38, 'D', 5);
         frame(112, 'D', 10);
-        assert(anim.fading && anim.previous == 38 && anim.current == 112);
+        assert(anim.current == 112);
+        if (name == "Summer") {
+            assert(!anim.fading && anim.previous == 112 && anim.floating);
+            assert(shelf().at(summerFace).spec().fadeMs == 0);
+            // Compare the first frame of each change with a fresh, settled render at the same pose.
+            FaceAnimation live{};
+            std::vector<uint16_t> expected(buffer.size());
+            int64_t time = 10;
+            for (int speed : {38, 39, 99, 100, 98, 9, 0}) {
+                auto in = sample(0);
+                in.drive.gear = 'D';
+                in.drive.speed = speed;
+                Paint actual(buffer.data(), diameter, 145, -145);
+                Paint reference(expected.data(), diameter, 145, -145);
+                drawDrive(actual, in, summerFace, false, false, &live, time);
+                drawDrive(reference, in, summerFace, false, false, nullptr, time);
+                assert(!live.fading && live.current == speed && live.previous == speed && live.floating);
+                assert(buffer == expected);
+                time += 17;
+            }
+            std::cout << "PASS Summer instant speed changes, first-frame pixel parity and motion retained\n";
+        } else {
+            assert(anim.fading && anim.previous == 38);
+        }
         frame(missing, '-', 20);
         assert(!anim.fading && anim.current == missing);
         frame(0, 'P', 30);

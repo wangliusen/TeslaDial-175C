@@ -398,7 +398,7 @@ extern "C" void app_main() {
 #ifdef HALO_SCANLINE
     ESP_LOGW("dial", "Halo renderer: scanline");
 #endif
-    ESP_LOGW("dial", "v0.8.11 scheduled brightness=%d levels=%d/%d/%d/%d", ui.plan.automatic, ui.plan.percent[0],
+    ESP_LOGW("dial", "v0.8.12 scheduled brightness=%d levels=%d/%d/%d/%d", ui.plan.automatic, ui.plan.percent[0],
              ui.plan.percent[1], ui.plan.percent[2], ui.plan.percent[3]);
     ESP_LOGW("dial", "UI ready, VIN setup available, face slot=%d, engine=%s", ui.face(),
              shelf().at(ui.face()).motion() ? "v2" : "classic");
