@@ -10,14 +10,16 @@ float normalize(float d) {
         d += 360.f;
     return d;
 }
-float deadzone(float g) {
-    return std::copysign(std::clamp((std::abs(g) - .025f) / .425f, 0.f, 1.f), g);
+// Gain near zero without increasing travel at hard braking or cornering.
+float response(float g, float floor, float gain) {
+    const float t = std::clamp((std::abs(g) - floor) / (.45f - floor), 0.f, 1.f);
+    return std::copysign(gain * t / (1.f + (gain - 1.f) * t), g);
 }
 void spring(float target, float &pos, float &velocity, float dt) {
     // A damped spring. Limit substeps even when a long draw delays the UI.
     while (dt > 0) {
         float h = std::min(dt, .01f);
-        velocity += (196.f * (target - pos) - 21.f * velocity) * h;
+        velocity += (324.f * (target - pos) - 29.f * velocity) * h;
         pos = std::clamp(pos + h * velocity, -1.f, 1.f);
         dt -= h;
     }
@@ -123,13 +125,39 @@ Pose MotionEffect::update(const Mount &p, const Reading &r, bool enabled, int64_
     int sign = p.mirror ? -1 : 1;
     const bool valid = r.fresh(now) && r.upright && std::isfinite(r.angle) && std::isfinite(r.side) &&
                        std::isfinite(r.forward);
-    if (!p.level)
-        level_ = 0;
-    else if (valid) {
-        float target = normalize(sign * r.angle + 90.f * p.quarter);
-        int next = int(std::lround(target * 10.f));
-        if (std::abs(normalize(target - .1f * level_)) >= .45f)
-            level_ = next;
+    if (!p.level || !valid) {
+        sampleTime_ = -1;
+        tracking_ = false;
+        if (!p.level) level_ = 0;
+    } else {
+        const float target = normalize(sign * r.angle + 90.f * p.quarter);
+        const int alignment = p.quarter + 4 * p.mirror;
+        const auto elapsed = r.ms - sampleTime_;
+        if (sampleTime_ < 0 || elapsed < 0 || elapsed > 100 || alignment != alignment_) {
+            angle_ = target;
+            rate_ = 0;
+            tracking_ = false;
+        } else if (elapsed > 0) {
+            // Compensate the changing age of 112 Hz IMU samples at display time.
+            // Use the short arc even across the +/-180 degree boundary.
+            const float change = normalize(target - previous_);
+            rate_ += (change / elapsed - rate_) * (elapsed / (25.f + elapsed));
+            const float speed = std::abs(rate_);
+            const float ahead = std::min<int64_t>(now - r.ms, 12);
+            const float delta = normalize(target + rate_ * ahead - angle_);
+            // Hysteresis only at rest. Keep the full tenth-degree resolution
+            // once moving, bypassing smoothing during fast steering.
+            if (std::abs(delta) >= .12f || speed >= .004f) tracking_ = true;
+            if (tracking_) {
+                const float tau = std::clamp(22.f - speed * 500.f, 0.f, 22.f);
+                angle_ = normalize(angle_ + delta * (std::abs(delta) > .75f ? 1.f : elapsed / (tau + elapsed)));
+                if (std::abs(delta) < .045f && speed < .0015f) tracking_ = false;
+            }
+        }
+        previous_ = target;
+        sampleTime_ = r.ms;
+        alignment_ = alignment;
+        level_ = int(std::lround(angle_ * 10.f));
     }
     // A flat screen has no projected up direction. Keep the last correction.
     Pose pose;
@@ -142,8 +170,8 @@ Pose MotionEffect::update(const Mount &p, const Reading &r, bool enabled, int64_
     }
     // Rightward acceleration brings the right rim forward. Forward acceleration
     // brings the upper rim forward. A diagonal maneuver is a single rotation.
-    spring(sign * deadzone(r.side), x_, vx_, dt);
-    spring(-sign * deadzone(r.forward), y_, vy_, dt);
+    spring(sign * response(r.side, .014f, 3.f), x_, vx_, dt);
+    spring(-sign * response(r.forward, .009f, 9.f), y_, vy_, dt);
     static constexpr int limit[] = {0, 140, 240, 340};
     const float scale = limit[p.swing] / std::max(1.f, std::sqrt(x_ * x_ + y_ * y_));
     pose.tiltX = int(std::lround(scale * x_));

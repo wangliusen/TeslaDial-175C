@@ -49,13 +49,17 @@ struct Pose {
     // Vector magnitude is the physical tilt angle, in tenths of a degree.
     int tiltX = 0, tiltY = 0;
     bool enabled = false;
+    bool haloPlane = false; // Retained Halo surface uses its own camera distance.
     bool tilted() const { return tiltX || tiltY; }
     bool operator==(const Pose &) const = default;
 };
 bool allowSwing(const Snapshot &s, const Preferences &p);
 class MotionEffect {
     int64_t last_ = -1;
-    int level_ = 0;
+    int64_t sampleTime_ = -1;
+    int level_ = 0, alignment_ = 0;
+    float previous_ = 0, angle_ = 0, rate_ = 0;
+    bool tracking_ = false;
     float x_ = 0, y_ = 0, vx_ = 0, vy_ = 0;
 
   public:

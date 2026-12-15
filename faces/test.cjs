@@ -7,7 +7,7 @@ const f = require('./examples/tide.dial.json');
 const { compile } = require('../web/preview.js');
 const files = fs.readdirSync(path.join(__dirname, '../web/designs')).filter((n) => n.endsWith('.dial.json')).sort();
 const presets = files.map((name) => require('../web/designs/' + name));
-assert.deepEqual(presets.map((face) => face.id), ['studio.halo', 'studio.jade']);
+assert.deepEqual(presets.map((face) => face.id), ['studio.halo', 'studio.jade', 'studio.matrix', 'studio.retro']);
 for (const face of presets) assert.equal(compile(face, sdk).length, 692);
 const sent = sdk.frame(sdk.compile(f));
 assert.match(sent, /^TD1:[a-f0-9]{1384}\n$/);

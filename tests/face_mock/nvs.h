@@ -32,6 +32,13 @@ inline int nvs_set_str(int h, const char *k, const char *v) {
 inline int nvs_get_str(int h, const char *k, char *v, size_t *n) {
     return nvs_get_blob(h, k, v, n);
 }
+inline int nvs_get_u8(int h, const char *key, uint8_t *v) {
+    size_t size = 1;
+    return nvs_get_blob(h, key, v, &size);
+}
+inline int nvs_set_u8(int h, const char *key, uint8_t v) {
+    return nvs_set_blob(h, key, &v, 1);
+}
 inline int nvs_commit(int) {
     return 0;
 }

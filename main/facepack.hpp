@@ -57,13 +57,19 @@ static_assert(sizeof(FacePack) == 692 && offsetof(FacePack, crc) == 688);
 // The browser registers its own presets in order before rendering the first frame.
 constexpr int builtins = TESLADIAL_PREVIEW_FACES;
 constexpr int preloaded = 0;
+// The browser has no LCD transport and adds Summer after its four presets.
+constexpr int matrixFace = 2, retroFace = 3, speedFace = -1;
+static_assert(builtins == 4);
 #else
-constexpr int builtins = 3, summerFace = 2;
+constexpr int summerFace = 2, matrixFace = 3, retroFace = 4, speedFace = 5;
+constexpr int builtins = speedFace + 1;
 constexpr int preloaded = builtins;
 #endif
 constexpr int capacity = builtins + 4;
 constexpr int haloFace = 0, jadeFace = 1;
-static_assert(builtins == 2 || builtins == 3);
+constexpr bool fixedFace(int index) {
+    return index == jadeFace || index == speedFace;
+}
 class FaceShelf {
     FacePack entries_[capacity]{};
 

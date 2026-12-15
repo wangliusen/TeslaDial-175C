@@ -1,5 +1,6 @@
 #pragma once
 #include "adapters.h"
+#include "link_timing.hpp"
 #include "model.hpp"
 #include <cstdint>
 #include <string>
@@ -13,7 +14,7 @@ class Radio final : public TeslaBLE::BleAdapter {
     bool init();
     bool synced() const;
     bool start(const std::string &advertisedName, bool skipMtu = false);
-    void tuneForDriving();
+    void tuneForDriving(bool driving, int64_t now);
     void wait(unsigned ms);
     uint16_t payload() const { return payload_; }
     BleStatus status() const { return status_; }
@@ -35,6 +36,7 @@ class Radio final : public TeslaBLE::BleAdapter {
     std::vector<uint8_t> packet_;
     size_t sent_ = 0;
     int64_t txStarted_ = 0;
+    LinkTuning tuning_{};
     bool fragment();
     Event fault(int code, bool disconnected = false);
     Event activate(uint16_t mtu);

@@ -1,5 +1,8 @@
 #include "faces.hpp"
 #include "motion_face.hpp"
+#include "matrix_face.hpp"
+#include "retro_face.hpp"
+#include "speed_face.hpp"
 #include <cstdio>
 #include <cmath>
 
@@ -15,7 +18,7 @@ namespace dial {
 using std::string;
 #if defined(__wasm__) && defined(TESLADIAL_PREVIEW_FACES)
 // Browser-only surface. Its projected reading supplies the same touch bounds.
-EnergyArea previewSurface(int index, const Snapshot &s, bool range, bool over, bool alert, bool footer);
+EnergyArea previewSurface(int index, const Snapshot &s, bool range, bool over, bool alert, bool footer, uint32_t fixedColor);
 #else
 // The UI task owns the renderer. Keep the mesh between frames and drop it during phone setup.
 static halo::Renderer renderer;
@@ -25,12 +28,13 @@ void pauseHalo() {
     renderer.reset();
 }
 #endif
-static EnergyArea haloSurface(Paint &g, const Snapshot &s, bool range) {
+static EnergyArea haloSurface(Paint &g, const Snapshot &s, bool range, uint32_t fixedColor) {
     static_assert(halo::side == diameter);
 #include "halo_theme.inc"
     halo::Input input;
     input.hueOffset = hueOffset;
-    input.accent = accent;
+    input.accent = fixedColor ? fixedColor : accent;
+    input.fixedTint = fixedColor != 0;
     input.speed = s.drive.speed;
     input.gear = s.drive.gear;
     input.soc = s.battery.soc;
@@ -41,8 +45,12 @@ static EnergyArea haloSurface(Paint &g, const Snapshot &s, bool range) {
     input.tiltX = g.tiltX;
     input.tiltY = g.tiltY;
     input.level = g.level;
+    input.retained = g.haloFrame != HaloFrame::Native && g.incremental && !g.level && !g.tiltX && !g.tiltY;
+    input.speedOnly = g.haloFrame == HaloFrame::Speed;
 #ifdef ESP_PLATFORM
-    input.insets = panel::crop.x;
+    // A perspective transform can sample outside the panel crop.
+    input.insets = input.retained ? nullptr : panel::crop.x;
+    input.prewarm = true;
     constexpr auto split = HaloWorker::dispatch;
 #else
     constexpr auto split = nullptr;
@@ -93,13 +101,34 @@ static void background(Paint &g, const Layer &l, const Snapshot &s) {
 }
 
 EnergyArea drawDrive(Paint &g, const Snapshot &s, int faceIndex, bool demo, bool range,
-                     FaceAnimation *animation, int64_t now) {
+                     FaceAnimation *animation, int64_t now, FaceColors colors) {
     EnergyArea hit;
     const auto &d = s.drive;
+    if (faceIndex == speedFace) {
+        // Full paint also serves as the reference for the wire-order path.
+        g.rect(0, 0, diameter, diameter, 0, black);
+        const auto reading = speed::Reading::from(d.speed);
+        g.label(speed::cx, speed::cy, reading.count ? std::to_string(d.speed) : "--", speed::font, 0xffff,
+                speed::gap(reading.count));
+        g.label(233, 342, "km/h", 30, rgb(0xbcc7cf), 2);
+        if (demo)
+            g.label(233, 76, "演示 >", 18, amber);
+        if (animation) {
+            animation->current = d.speed;
+            animation->lastDemo = demo;
+            animation->cached = true;
+        }
+        return {};
+    }
     const auto &face = shelf().at(faceIndex);
+    if (faceIndex == retroFace)
+        return retro::draw(g, s, range, demo, colors, animation, now);
+    const auto fixedColor = colors.accent;
+    if (faceIndex == matrixFace)
+        return matrix::draw(g, s, range, demo, fixedColor, animation);
     if (face.motion()) {
         g.projected = g.level == 0;
-        hit = kinetic::draw(g, s, face, range, animation, now);
+        hit = kinetic::draw(g, s, face, range, animation, now, fixedColor);
         if (demo)
             g.label(349, 127, "演示 >", 18, amber);
         return hit;
@@ -107,44 +136,87 @@ EnergyArea drawDrive(Paint &g, const Snapshot &s, int faceIndex, bool demo, bool
 #if defined(__wasm__) && defined(TESLADIAL_PREVIEW_FACES)
     g.rect(0, 0, diameter, diameter, 0, black);
     if (faceIndex == haloFace)
-        hit = previewSurface(faceIndex, s, range, false, d.speed == missing, false);
+        hit = previewSurface(faceIndex, s, range, false, d.speed == missing, false, fixedColor);
 #else
     if (faceIndex == haloFace)
-        hit = haloSurface(g, s, range);
+        hit = haloSurface(g, s, range, fixedColor);
 #endif
     g.projected = hit.halfWidth > 0;
     if (!g.projected) {
         // A failed Halo allocation falls back to Jade without stale pixels.
-        g.rect(0, 0, diameter, diameter, 0, black);
         const int layout = faceIndex == haloFace ? jadeFace : faceIndex;
         const auto &pack = shelf().at(layout);
         const auto &speed = *pack.find(SpeedLayer);
         const auto &gear = *pack.find(GearLayer);
-        for (unsigned i = 0; i < pack.count; i++)
-            background(g, pack.layers[i], s);
-        const auto color = d.gear == 'R' ? amber : d.gear == '-' ? grey : rgb(gear.color);
-        const int x = demo && gear.x > 239 ? 233 : int(gear.x), y = gear.y;
-        const bool pill = !gear.h || d.gear == 'R';
-        g.rect(x - 39, y - 26, 78, 53, 17, pill ? color : gear.h == 1 ? color : black);
-        if (gear.h == 1 && !pill)
-            g.rect(x - 36, y - 23, 72, 47, 14, black);
-        g.label(x, y, string(1, d.gear), 40, pill ? black : color);
-        const int size = d.speed >= 100 ? speed.h : speed.w;
-        const int center = int(speed.y);
-        g.label(speed.x, center, d.speed == missing ? "--" : std::to_string(d.speed), size,
-                d.speed == missing ? grey : rgb(speed.color), size >= 200 ? -5 : -3);
         const auto &energy = *pack.find(EnergyLayer);
         const int value = range ? s.battery.km : s.battery.soc;
         const auto ink = value == missing                           ? grey
                          : s.battery.soc >= 0 && s.battery.soc < 15 ? amber
-                                                                    : rgb(energy.color);
-        const auto label = (value == missing ? "-" : std::to_string(value)) + (range ? " km" : "%");
-        g.label(energy.x, energy.y, label, energy.w, ink, energy.w >= 52 ? -1 : 0);
+                                                                    : rgb(fixedColor ? fixedColor : energy.color);
+
+        // Only the built-in Jade layout has three disjoint, fixed bands.
+        // Fallbacks and user layouts can contain arbitrary overlapping layers.
+        auto *cache = faceIndex == jadeFace && animation ? &animation->jade : nullptr;
+        const bool partial = cache && g.incremental && animation->cached && cache->source == g.frameBuffer();
+        if (cache) {
+            animation->partial = partial;
+            animation->cached = g.incremental;
+            animation->updateMask = {};
+        }
+        if (!partial)
+            g.rect(0, 0, diameter, diameter, 0, black);
+        auto clearBand = [&](int left, int top, int right, int bottom) {
+            if (!partial)
+                return;
+            g.rect(left, top, right - left, bottom - top, 0, black);
+            for (int y = top; y < bottom; y += panel::rows)
+                animation->updateMask.mark(y, left, right);
+        };
+        const bool header = !partial || cache->gear != d.gear || cache->accent != fixedColor ||
+                            cache->demo != demo || cache->badge || animation->lightBadge;
+        if (header) {
+            clearBand(128, 12, 400, 96);
+            for (unsigned i = 0; i < pack.count; i++) {
+                auto layer = pack.layers[i];
+                if (fixedColor && layout == jadeFace && layer.kind == BarLayer)
+                    layer.color = layer.w == 16 ? fixedColor : (fixedColor & 0xfcfcfc) >> 2;
+                background(g, layer, s);
+            }
+            const auto color = d.gear == 'R'   ? amber
+                               : d.gear == '-' ? grey
+                                               : rgb(fixedColor ? fixedColor : gear.color);
+            const int x = demo && gear.x > 239 ? 233 : int(gear.x), y = gear.y;
+            const bool pill = !gear.h || d.gear == 'R';
+            g.rect(x - 39, y - 26, 78, 53, 17, pill ? color : gear.h == 1 ? color : black);
+            if (gear.h == 1 && !pill)
+                g.rect(x - 36, y - 23, 72, 47, 14, black);
+            g.label(x, y, string(1, d.gear), 40, pill ? black : color);
+        }
+        if (!partial || cache->speed != d.speed) {
+            auto text = [](int v) { return v == missing ? string("--") : std::to_string(v); };
+            auto size = [&](int v) { return v >= 100 ? speed.h : speed.w; };
+            const int font = size(d.speed);
+            const auto color = d.speed == missing ? grey : rgb(speed.color);
+            if (partial)
+                g.replaceNumber(speed.x, speed.y, text(cache->speed), size(cache->speed), text(d.speed), font,
+                                color, -5, animation->updateMask);
+            else
+                g.label(speed.x, speed.y, text(d.speed), font, color, font >= 200 ? -5 : -3);
+        }
+        if (!partial || cache->energy != value || cache->ink != ink || cache->range != range) {
+            clearBand(96, 336, 370, 420);
+            const auto label = (value == missing ? "-" : std::to_string(value)) + (range ? " km" : "%");
+            g.label(energy.x, energy.y, label, energy.w, ink, energy.w >= 52 ? -1 : 0);
+        }
         hit = {int(energy.y), energy.w >= 48 ? 115 : 94, 39, int(energy.x)};
+        if (demo && header)
+            g.label(337, 66, "演示 >", 18, amber);
+        if (cache)
+            *cache = {g.frameBuffer(),       d.speed,   value, ink, d.gear, range, demo,
+                      animation->lightBadge, fixedColor};
+    } else if (demo) {
+        g.label(233, 113, "演示 >", 18, amber);
     }
-    // A simulation must always be distinguishable from real vehicle data.
-    if (demo)
-        g.label(g.projected ? 233 : 337, g.projected ? 113 : 66, "演示 >", 18, amber);
     return hit;
 }
 } // namespace dial

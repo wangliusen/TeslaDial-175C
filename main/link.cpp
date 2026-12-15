@@ -19,7 +19,24 @@ namespace {
 using namespace TeslaBLE;
 constexpr auto passive = WakePolicy::NO_WAKE_SKIP;
 static_assert(Keys_Role_ROLE_VEHICLE_MONITOR == 5);
+struct Publication {
+    Snapshot view;
+    DriveTiming change;
+};
 QueueHandle_t actions = nullptr, views = nullptr;
+void (*notifyDisplay)() = nullptr;
+portMUX_TYPE statsLock = portMUX_INITIALIZER_UNLOCKED;
+struct Presentations {
+    DisplayStats normal, direct;
+};
+Presentations stats;
+Presentations takeStats() {
+    portENTER_CRITICAL(&statsLock);
+    auto result = stats;
+    stats = {};
+    portEXIT_CRITICAL(&statsLock);
+    return result;
+}
 int64_t millisNow() {
     return esp_timer_get_time() / 1000;
 }
@@ -32,13 +49,14 @@ class Controller {
     Snapshot state_, published_;
     BleStatus firstFailure_;
     DriveStream stream_;
+    DriveTiming change_;
     BatteryStream battery_;
     unsigned energyReplies_ = 0, socReplies_ = 0, rangeReplies_ = 0, combined_ = 0, single_ = 0;
     int64_t reportAt_ = 0;
     unsigned samples_ = 0, gapMax_ = 0, delayMax_ = 0, delaySum_ = 0, expired_ = 0;
     bool enroll_ = false, scanStarted_ = false, rejected_ = false, keyRefused_ = false, paired_ = false;
     ParkingGuard guard_;
-    bool tuned_ = false, gotData_ = false;
+    bool gotData_ = false;
     int64_t now_ = 0, deadline_ = 0, reconnect_ = 0, scanAfter_ = 0;
     int retries_ = 0;
     unsigned idleFailures_ = 0;
@@ -50,6 +68,8 @@ class Controller {
     }
     void clearReadings() {
         stream_ = {};
+        change_ = {};
+        takeStats();
         battery_ = {};
         gotData_ = false;
         energyReplies_ = socReplies_ = rangeReplies_ = combined_ = single_ = 0;
@@ -67,7 +87,7 @@ class Controller {
         clearReadings();
         guard_ = {};
         idleFailures_ = 0;
-        enroll_ = scanStarted_ = rejected_ = keyRefused_ = paired_ = tuned_ = false;
+        enroll_ = scanStarted_ = rejected_ = keyRefused_ = paired_ = false;
         reconnect_ = 0;
     }
     void fail(Stage s, bool retryable = false) {
@@ -195,6 +215,8 @@ class Controller {
                 state_.vehicleUtc = stamp / 1000;
             now_ = received;
             if (state_.stage == Stage::Live && stream_.sent >= 0) {
+                if (stream_.changed == received)
+                    change_ = {stream_.sent, received};
                 const unsigned delay = unsigned(now_ - stream_.sent);
                 delaySum_ += delay;
                 delayMax_ = std::max(delayMax_, delay);
@@ -262,6 +284,19 @@ class Controller {
             // Counts only. Never log the VIN, individual readings or raw frames.
             ESP_LOGW("dial-energy", "combined=%u single=%u soc_fields=%u range_fields=%u",
                      combined_, single_, socReplies_, rangeReplies_);
+            const auto frames = takeStats();
+            auto report = [](const char *tag, const DisplayStats &drawn) {
+                if (!drawn.count)
+                    return;
+                ESP_LOGW(tag,
+                         "changes=%u rx_dma_ms=%u rx_peak_ms=%u poll_dma_ms=%u peak_ms=%u le150=%u "
+                         "render_us=%u render_peak_us=%u",
+                         drawn.count, drawn.localSum / drawn.count, drawn.localMax,
+                         drawn.totalSum / drawn.count, drawn.totalMax, drawn.within,
+                         drawn.renderSum / drawn.count, drawn.renderMax);
+            };
+            report("dial-latency", frames.normal);
+            report("dial-speed", frames.direct);
             energyReplies_ = socReplies_ = rangeReplies_ = combined_ = single_ = 0;
             samples_ = delaySum_ = delayMax_ = gapMax_ = expired_ = 0;
             reportAt_ = now_ + 10000;
@@ -283,12 +318,12 @@ class Controller {
         }
         if (standby() || !guard_.allowed())
             return;
-        if (!tuned_) {
-            ble_->tuneForDriving();
-            tuned_ = true;
-        }
+        ble_->tuneForDriving(guard_.driving, now_);
+        // Logging and an occasional controller negotiation can consume time.
+        now_ = millisNow();
         using namespace std::chrono;
-        if (state_.stage == Stage::Live && battery_.recover(now_, stream_.received)) {
+        if (state_.stage == Stage::Live &&
+            battery_.recover(now_, stream_.received, guard_.driving ? stream_.changed : -1)) {
             ++single_;
             car_->latest_charge_poll(milliseconds(ble_->payload() < 100 ? 850 : 550));
             return;
@@ -303,6 +338,9 @@ class Controller {
         const bool withCharge = battery_.include(now_, stream_.fresh(now_));
         combined_ += withCharge;
         car_->latest_drive_poll(milliseconds(ble_->payload() < 100 ? 1400 : 750), withCharge);
+        // The queue and GATT writer were both empty above. Dispatch
+        // this fresh read before going back to sleep.
+        car_->loop();
     }
     void run() {
         if (reconnect_ && now_ >= reconnect_)
@@ -338,8 +376,9 @@ class Controller {
         }
         if (!car_)
             return;
-        if (!ble_->writing())
-            car_->loop();
+        const bool txReady = !ble_->writing();
+        if (txReady || state_.stage == Stage::Live)
+            car_->loop(txReady);
         if (store_->fault) {
             fail(Stage::Storage);
             return;
@@ -402,7 +441,6 @@ class Controller {
             fail(Stage::NoData, true);
             return;
         }
-        schedule();
     }
     void publish() {
         if (state_.stage == Stage::Scanning || state_.stage == Stage::Gatt)
@@ -414,8 +452,13 @@ class Controller {
         state_.battery = state_.stage == Stage::Live ? battery_.visible(now_) : Energy{};
         state_.seconds = deadline_ > now_ ? int((deadline_ - now_ + 999) / 1000) : 0;
         if (!(published_ == state_)) {
-            xQueueOverwrite(views, &state_);
+            const bool changed =
+                published_.drive.speed != state_.drive.speed || published_.drive.gear != state_.drive.gear;
+            Publication latest{state_, change_};
+            xQueueOverwrite(views, &latest);
             published_ = state_;
+            if (changed && notifyDisplay)
+                notifyDisplay();
         }
     }
 
@@ -444,15 +487,23 @@ class Controller {
             while (xQueueReceive(actions, &r, 0) == pdTRUE)
                 act(r);
             run();
+            // Make a completed read visible before preparing the next request.
             publish();
-            ble_->wait(car_ ? 4 : 35);
+            if (car_)
+                schedule();
+            unsigned waitMs = car_ ? 4 : 35;
+            if (car_ && state_.stage == Stage::Live && guard_.driving && stream_.next > now_ &&
+                !ble_->writing() && !car_->pending_command_count())
+                waitMs = unsigned(std::min<int64_t>(waitMs, stream_.next - now_));
+            ble_->wait(waitMs);
         }
     }
 };
 } // namespace
 
-void startLink(Snapshot &boot, int &light, Preferences &prefs) {
-    views = xQueueCreate(1, sizeof(Snapshot));
+void startLink(Snapshot &boot, int &light, Preferences &prefs, void (*wakeDisplay)()) {
+    notifyDisplay = wakeDisplay;
+    views = xQueueCreate(1, sizeof(Publication));
     actions = xQueueCreate(8, sizeof(Request));
     if (!views || !actions) {
         boot.stage = Stage::Radio;
@@ -465,12 +516,22 @@ void startLink(Snapshot &boot, int &light, Preferences &prefs) {
                                 5, nullptr, 0) != pdPASS) {
         boot.stage = Stage::Radio;
         boot.known = false;
-        xQueueOverwrite(views, &boot);
+        Publication latest{boot, {}};
+        xQueueOverwrite(views, &latest);
     }
 }
-void readLink(Snapshot &s) {
-    if (views)
-        xQueuePeek(views, &s, 0);
+DriveTiming readLink(Snapshot &s) {
+    Publication latest;
+    if (!views || xQueueReceive(views, &latest, 0) != pdTRUE)
+        return {};
+    const bool changed = s.drive.speed != latest.view.drive.speed || s.drive.gear != latest.view.drive.gear;
+    s = latest.view;
+    return changed && s.stage == Stage::Live && s.drive.speed != missing ? latest.change : DriveTiming{};
+}
+void drivePresented(DriveTiming timing, int64_t completed, bool directSpeed) {
+    portENTER_CRITICAL(&statsLock);
+    (directSpeed ? stats.direct : stats.normal).add(timing, completed);
+    portEXIT_CRITICAL(&statsLock);
 }
 bool requestLink(const Request &r) {
     return actions && xQueueSend(actions, &r, 0) == pdTRUE;

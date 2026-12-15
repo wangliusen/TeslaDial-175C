@@ -1,4 +1,5 @@
 #include "halo.hpp"
+#include "lens.hpp"
 #include <a3d/a3d_binner.h>
 #if defined(ESP_PLATFORM) || defined(HALO_FAST_LIGHT)
 #define HALO_STRIP_LIGHT
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
+#include <utility>
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #endif
@@ -26,7 +28,7 @@ constexpr int bowlSteps = 48, hubSteps = 48, guideSteps = 48;
 constexpr int bowlSteps = 72, hubSteps = 96, guideSteps = 72;
 #endif
 constexpr float start = -121.f, sweep = 242.f;
-constexpr float rim = 218.f, scale = 1.05f;
+constexpr float rim = Lens::rim;
 constexpr int tex = 64;
 struct Knot {
     uint8_t x, y;
@@ -86,8 +88,7 @@ struct Tint {
 
 // Positive y is down. The matrix goes to A3D once per frame. The projected
 // labels use its local derivatives, including their physical z positions.
-struct Camera {
-    float yaw, pitch, cy, sy, cp, sp, k, f, ax, ay, az;
+struct Camera : Lens {
     Vec center;
     float cs = 1, sn = 0;
     Vec leveled(Vec p) const {
@@ -96,23 +97,8 @@ struct Camera {
     }
     float m[16]{};
     explicit Camera(const Input &in) {
-        yaw = std::clamp(in.tiltX, -340, 340) * .1f;
-        pitch = std::clamp(in.tiltY, -340, 340) * .1f;
-        sy = sinf(yaw * rad);
-        cy = cosf(yaw * rad);
-        sp = sinf(pitch * rad);
-        cp = cosf(pitch * rad);
-        // Match Halo.driveLens: the long radius of the projected rim stays
-        // at 228.9 px while the centre cap and light move with perspective.
-        f = 1050;
-        const float nz = cy * cp;
-        const float fit = sqrtf(1 - (rim / f) * (rim / f) * (1 - nz * nz));
-        const float pan = scale * rim * rim * nz / (f * fit);
-        k = scale * fit;
-        center = {half - pan * sy, half - pan * cy * sp};
-        ax = sy * cp / f;
-        ay = sp / f;
-        az = cy * cp / f;
+        set(in.tiltX, in.tiltY);
+        center = {half + ox, half + oy};
         // Homogeneous scale keeps 1/w strictly inside A3D's 16-bit depth range.
         auto column = [&](int offset, float x, float y, float w) {
             m[offset] = (k * x + (center.x - half + .5f) * w) * (1.5f / half);
@@ -518,7 +504,12 @@ struct Ink {
         *s = 0;
         return s;
     }
-    void overlay(const Input &in, Result &result, float angle, const Tint &tint, uint16_t alarm) const {
+    void needle(float angle) const {
+        const Vec d = polar(angle);
+        line(cam.point(d * 81.7f, 12), cam.point(d * 213.4f), 1.12f, 0xffff);
+    }
+    void overlay(const Input &in, Result &result, float angle, const Tint &tint, uint16_t alarm,
+                 bool bake = false) const {
         constexpr uint16_t white = 0xffff;
         float s = cam.k;
         if (angle > start) {
@@ -532,7 +523,7 @@ struct Ink {
             arc(210, start, angle, -37.44f, 2.05f, white);
             arc(213, start, angle, 0, 1.03f, hex(0xe0e5f2));
         }
-        if (!in.alert) {
+        if (!in.alert && !bake) {
 #ifndef HALO_STRIP_LIGHT
             arc(rim, 78.5f, 120, 0, 7.5f, alarm, 3);
 #endif
@@ -545,10 +536,8 @@ struct Ink {
             line(cam.point(d * (major ? 199 : 205)), cam.point(d * 213), s * (major ? 3.25f : 1.29f),
                  major ? white : hex(0xbbc4da), major ? 32 : 12 + int(13 * unit(1 - fabsf(a - angle) / 16)));
         }
-        if (in.speed >= 0) {
-            Vec d = polar(angle);
-            line(cam.point(d * 81.7f, 12), cam.point(d * 213.4f), 1.12f, white);
-        }
+        if (in.speed >= 0 && !bake)
+            needle(angle);
         // The centre cap catches the strip light on its far edge. The
         // glint stays on the bevel as the top recedes with the G camera.
         Vec d = polar(0), rot = polar(360.f / rimSteps);
@@ -565,10 +554,16 @@ struct Ink {
             line(prev, next, 1.3f + .85f * front, c, 29);
             prev = next;
         }
+        marks(in, bake);
+        if (!bake)
+            readings(in, result);
+    }
+    void marks(const Input &in, bool bake) const {
+        [[maybe_unused]] constexpr uint16_t white = 0xffff;
         char text[10];
         for (int n = 0; n <= 240; n += 20) {
             float a = start + sweep * n / 240;
-            float hot = glow((in.speed - n) / 15.5f);
+            float hot = bake ? 0.f : glow((in.speed - n) / 15.5f);
             auto loc = cam.local(polar(a) * (160 - 3 * hot), 0);
             number(text, n);
 #ifdef HALO_STRIP_LIGHT
@@ -580,9 +575,18 @@ struct Ink {
             write(text, loc, 0, 16.2f + 8.5f * hot, 1.056f, 5.45f, white);
 #endif
         }
+    }
+    void speedText(const Input &in) const {
+        constexpr uint16_t white = 0xffff;
+        char text[10];
         auto cap = cam.local({0, 0}, 12);
         number(text, in.speed);
         write(text, cap, -14.1f, 50, 1.015f, 5.95f, in.over ? hex(0xffc36e) : white);
+    }
+    void readings(const Input &in, Result &result) const {
+        speedText(in);
+        char text[10];
+        auto cap = cam.local({0, 0}, 12);
         text[0] = in.gear ? in.gear : '-';
         text[1] = 0;
         write(text, cap, 38, 27, 1.08f, 6.4f, in.gear == 'R' ? hex(0xffb350) : hex(0xf6f8ff));
@@ -621,6 +625,24 @@ struct Renderer::State {
     Mesh mesh;
     a3d::TileBinner bins;
 #ifdef HALO_STRIP_LIGHT
+    // Two flat light passes from the same scanline mesh. The unlit pass
+    // contains the bowl and scale marks. The red pass encodes illumination
+    // separately from neutral highlights for fast recoloring at any speed.
+    struct Plate {
+        uint16_t cold[side * side], guide[side * side];
+        uint16_t color[2048];
+        int key;
+        bool ready;
+        struct Chord {
+            int16_t l, r, a, b;
+        };
+        Chord arc[side];
+        uint16_t *last;
+        float previous;
+        int stride;
+        Result hit;
+    };
+    Plate *plate = nullptr;
     Scanline::Bins<faces> buckets;
     Digits digits;
     StripLight::Pair palette[tex * tex];
@@ -678,6 +700,12 @@ struct Renderer::State {
     }
 #ifdef HALO_STRIP_LIGHT
     ~State() {
+#ifdef ESP_PLATFORM
+        if (plate)
+            heap_caps_free(plate);
+#else
+        delete plate;
+#endif
         for (auto *light : lights) {
 #ifdef ESP_PLATFORM
             if (light) {
@@ -735,14 +763,164 @@ struct Renderer::State {
         return true;
     }
 #endif
-    Result paint(uint16_t *dst, int stride, const Input &in, [[maybe_unused]] Dispatch split) {
+#ifdef HALO_STRIP_LIGHT
+    bool preparePlate(Dispatch split) {
+        if (plate)
+            return true;
+#ifdef ESP_PLATFORM
+        plate = static_cast<Plate *>(
+            heap_caps_aligned_calloc(64, 1, sizeof(Plate), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#else
+        plate = new (std::nothrow) Plate{};
+#endif
+        if (!plate)
+            return false;
+        Input bake{};
+        bake.fixedTint = true;
+        bake.accent = 0xff0000;
+        bake.scanline = true;
+        bake.speed = 0;
+        paint(plate->cold, side, bake, split, true);
+        bake.speed = 240;
+        paint(plate->guide, side, bake, split, true);
+        // R5 and G6 represent light plus neutral material and neutral alone.
+        for (auto &p : plate->guide)
+            p >>= 5;
+        for (int y = 0; y < side; ++y) {
+            const float v = y + .5f - half;
+            int outer = int(sqrtf(std::max(0.f, 227 * 227 - v * v)) + .5f);
+            int inner = int(sqrtf(std::max(0.f, 127 * 127 - v * v)));
+            plate->arc[y] = {int16_t(side / 2 - outer), int16_t(side / 2 + outer), int16_t(side / 2 - inner),
+                             int16_t(side / 2 + inner)};
+        }
+        return true;
+    }
+    Result retained(uint16_t *dst, int stride, const Input &in, const Camera &cam, int key, Tint tint,
+                    float angle, uint16_t alarm, Dispatch split) {
+        auto &b = *plate;
+        if (!b.ready || b.key != key) {
+            for (int i = 0; i < 2048; ++i) {
+                int base = (i & 63) * 4;
+                int energy = std::max(0, (i >> 6) * 8 - base);
+                b.color[i] = rgb(base + (tint.r * energy >> 8), base + (tint.g * energy >> 8),
+                                 base + (tint.b * energy >> 8));
+            }
+            b.key = key;
+            b.ready = true;
+        }
+        Result result{0, 0, mesh.count, (side + strip - 1) / strip, 0, 0};
+        // A short sweep lies inside the box of its four endpoints plus
+        // at most 1.3 px of curvature. Restore it before lighting this frame.
+        const bool patch = in.speedOnly && dst == b.last && stride == b.stride &&
+                           fabsf(angle - b.previous) <= 12 && !in.alert && !in.energyArc;
+        const Vec old = polar(b.previous), now = polar(angle);
+        auto bounds = [](float a, float b) {
+            const float l = std::min(a, b), r = std::max(a, b);
+            return std::pair<int, int>{std::max(0, int(half + std::min(80 * l, 227 * l)) - 5),
+                                       std::min(side, int(half + std::max(80 * r, 227 * r)) + 6)};
+        };
+        const auto horizontal = bounds(old.x, now.x), vertical = bounds(old.y, now.y);
+        if (patch)
+            result = b.hit;
+        // Intersect the illuminated polar wedge with each row. At most two
+        // spans lie below the centre. Pixel centres never fall on the horizon.
+        const float slope = tanf(angle * rad), stop = tanf(start * rad);
+        auto draw = [&](unsigned band) {
+            // Bias the split to share the cost of speed strokes on a
+            // patch. Full frames also draw the lower gear and battery.
+            const int middle = split ? (patch ? 226 : 197) : side;
+            const int first = band ? middle : 0, end = band ? side : middle;
+            for (int y = first; y < end; ++y) {
+                auto *out = dst + y * stride;
+                const auto *src = b.guide + y * side;
+                auto clear = [&](int l, int r) {
+                    std::memcpy(out + l, b.cold + y * side + l, (r - l) * sizeof(uint16_t));
+                };
+                if (patch) {
+                    if (y >= vertical.first && y < vertical.second)
+                        clear(horizontal.first, horizontal.second);
+                    if (y >= 182 && y < 255)
+                        clear(130, 336); // speed, up to four digits
+                    if (y >= 180 && y < 356)
+                        clear(422, 466); // redline
+                    if (y >= 90 && y < 136)
+                        clear(170, 296); // demo marker
+                } else {
+                    clear(0, side);
+                }
+                if (angle <= start)
+                    continue;
+                const float v = half - y - .5f;
+                auto cross = [&](float t) { return int(std::clamp(half + v * t, 0.f, float(side))); };
+                const auto &q = b.arc[y];
+                auto light = [&](int left, int right) {
+                    auto paint = [&](int first, int end) {
+                        for (int x = first; x < end; ++x)
+                            out[x] = b.color[src[x]];
+                    };
+                    paint(std::max<int>(left, q.l), std::min<int>(right, q.a));
+                    paint(std::max<int>(left, q.b), std::min<int>(right, q.r));
+                };
+                if (v > 0) {
+                    if (angle > -90)
+                        light(0, angle >= 90 ? side : cross(slope));
+                } else {
+                    light(angle < -90 ? cross(slope) : 0, cross(stop));
+                    if (angle > 90)
+                        light(cross(slope), side);
+                }
+            }
+            Ink ink{dst, stride, cam, first, end, digits};
+            if (!in.alert)
+                ink.arc(rim, 78.5f, 120, 0, 5.1f * cam.k, alarm);
+            if (in.speed >= 0)
+                ink.needle(angle);
+            if (patch) {
+                ink.speedText(in);
+                return;
+            }
+            Result hit{};
+            ink.readings(in, hit);
+            if (!band) {
+                result.tapX = hit.tapX;
+                result.tapY = hit.tapY;
+            }
+        };
+        if (split)
+            split([](void *p, unsigned b) { (*static_cast<decltype(draw) *>(p))(b); }, &draw);
+        else
+            draw(0);
+        b.hit = result;
+        b.last = dst;
+        b.stride = stride;
+        b.previous = angle;
+        return result;
+    }
+#endif
+    Result paint(uint16_t *dst, int stride, const Input &in, [[maybe_unused]] Dispatch split,
+                 [[maybe_unused]] bool bake = false) {
         Camera cam(in);
         const auto hue = hues[std::clamp(in.speed, 0, 240)];
         int h = in.over ? 28 : int(hue.guide) + in.hueOffset;
         Tint tint(h);
+        if (in.fixedTint && !in.over) {
+            // Keep the same material cache while separating RGB keys from hue angles.
+            h = 0x1000000 | int(in.accent & 0xffffff);
+            tint.r = (in.accent >> 16) & 255;
+            tint.g = (in.accent >> 8) & 255;
+            tint.b = in.accent & 255;
+        }
         float angle = start + sweep * unit(in.speed / 240.f);
 #ifdef HALO_STRIP_LIGHT
         if (in.scanline) {
+            if (in.prewarm && !in.retained && !bake)
+                preparePlate(split);
+            if (in.retained && !in.level && !in.tiltX && !in.tiltY && preparePlate(split)) {
+                const auto alarm = Tint(hue.redline + in.hueOffset).at(235);
+                return retained(dst, stride, in, cam, h, tint, angle, alarm, split);
+            }
+            if (plate)
+                plate->last = nullptr;
             // Palette depends only on hue. The other core computes geometry
             // concurrently, and both complete before either reads the palette.
             auto prepare = [&](unsigned index) {
@@ -770,7 +948,7 @@ struct Renderer::State {
                 Scanline::draw(dst, stride, first, end, in.insets, points, mesh.ix, buckets,
                                lights[index]->workspace(), palette);
                 Result hit{};
-                Ink{dst, stride, cam, first, end, digits}.overlay(in, hit, angle, tint, alarm);
+                Ink{dst, stride, cam, first, end, digits}.overlay(in, hit, angle, tint, alarm, bake);
                 if (!index) {
                     result.tapX = hit.tapX;
                     result.tapY = hit.tapY;

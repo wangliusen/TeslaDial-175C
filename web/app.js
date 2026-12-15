@@ -34,7 +34,7 @@ const faces = [
   '切换表盘',
   '预览表盘',
   '', '', // Retired pages 27 and 28
-  '手机录入', '时间与休眠', '调整时间', '休眠预览', '自动调光',
+  '手机录入', '时间与休眠', '调整时间', '休眠预览', '自动调光', '表盘配色', '配色预览',
 ];
 const initial = {
   gear: 3,
@@ -275,11 +275,12 @@ function updateControls() {
   $('limit').value = s.limit;
   const halo = PreviewFace.isHalo(library[s.faceIndex]);
   const driveCamera = halo && !s.shot;
-  const digitsOnly = library[s.faceIndex]?.style?.motion === 'digits';
+  const matrix = library[s.faceIndex]?.id === 'studio.matrix';
+  const digitsOnly = matrix ? !s.wholeMatrix : library[s.faceIndex]?.style?.motion === 'digits';
   const txt = s.shot
     ? '当前为视频镜头。调整 G 值可返回行车视角。'
     : digitsOnly
-      ? (s.swing ? '数字随转弯、加速和刹车移动，回稳后弹回。底盘、刻度和电量保持固定。' : '数字重力已关闭，仍可单独调节文字浮动。')
+      ? (s.swing ? '数字随转弯、加速和刹车移动，回稳后弹回。底盘、刻度和电量保持固定。' : matrix ? '数字重力已关闭，安装角度回正仍可用。' : '数字重力已关闭，仍可单独调节文字浮动。')
     : !s.swing
       ? '3D 倾斜已关闭，自动回正仍可单独使用。'
       : s.page !== 6 || s.gear !== 3 || s.speed === 0
@@ -292,8 +293,10 @@ function updateControls() {
   $('motionHelp').textContent = txt;
   const degrees = Math.hypot(s.tiltX, s.tiltY) * 0.1;
   $('tiltLabel').textContent = digitsOnly ? '数字重力' : driveCamera ? '行车镜头' : '整盘 3D 倾斜';
-  if (digitsOnly && s.tiltEnabled) {
-    $('tiltMeter').textContent = '横向 ' + (-s.tiltX / 16).toFixed(1) + ' px · 纵向 ' + (-s.tiltY / 24).toFixed(1) + ' px';
+  if (matrix && digitsOnly) {
+    $('tiltMeter').textContent = s.tiltEnabled ? '数字随动' : '—';
+  } else if (digitsOnly && s.tiltEnabled) {
+    $('tiltMeter').textContent = '横向 ' + (-s.tiltX / 16).toFixed(1) + ' px · 纵向 ' + (-s.tiltY / 16).toFixed(1) + ' px';
   } else if (driveCamera && s.tiltEnabled) {
     const { yaw, pitch } = Halo.driveLens(s);
     $('tiltMeter').textContent = '水平 ' + yaw.toFixed(1) + '° · 俯仰 ' + pitch.toFixed(1) + '°';
@@ -352,7 +355,9 @@ function updateControls() {
       hint = '等待模拟授权';
       action = '模拟刷卡';
       op = 7;
-    } else if (s.page < 6 || s.demo) hint = '离线演示，不会与车辆通信';
+    } else if (s.page === 34) hint = s.demo ? '演示配色仅本次有效' : '点选色谱或常用色，预览后保存';
+    else if (s.page === 35) hint = '轻触圆屏返回配色';
+    else if (s.page < 6 || s.demo) hint = '离线演示，不会与车辆通信';
     else if (s.page !== 6) hint = '已模拟驻车，点击圆屏操作';
     else if (s.shot) hint = '视频演示';
     else if (play === 'drive') hint = '驾驶演示中，点击暂停可定格画面';
@@ -433,7 +438,10 @@ function render(command = 0, x = 0, y = 0) {
   light = s.currentLight;
   panel.style.filter = light === 75 ? 'none' : 'brightness(' + light / 75 + ')';
   updateControls();
+  const changed = wasm.takeColorChange();
+  if (changed >= 0) saveDialColor(changed, wasm.faceColor(changed));
   syncLibrary();
+  if (!$('retroColorsTab').hidden) updateRetroAvailability();
   if (command || s.page === 24 || s.page === 26 || play) liveUntil = tm + 1300;
   wake();
 }
@@ -444,7 +452,7 @@ function animate() {
     s.page === 3 ||
     s.page === 4 ||
     s.page === 24 ||
-    s.page === 26 ||
+    s.page === 26 || s.page === 34 || s.page === 35 ||
     s.stage === 6 || s.page === 9 || s.page === 30 || s.page === 32 ||
     (s.demo && s.page === 6) ||
     (s.page === 6 && s.stage === 5 && library[s.faceIndex]?.style?.float > 0) ||
@@ -482,7 +490,7 @@ function run(t) {
     }
     return;
   }
-  if (dt < (library[s.faceIndex]?.format === DialSDK.format2 ? 15 : 30)) {
+  if (dt < (library[s.faceIndex]?.format === DialSDK.format2 || ['studio.matrix', 'studio.retro'].includes(library[s.faceIndex]?.id) ? 15 : 30)) {
     pending = requestAnimationFrame(run);
     return;
   }
@@ -742,11 +750,36 @@ function attach() {
     device.setPointerCapture(e.pointerId);
     if (!turn && !orbit && !editing && s.page === 6 && s.stage !== 6)
       Object.assign(gesture, { swipe: true, face: s.faceIndex, demo: s.demo });
+    const g = gesture;
+    if (g.swipe && (s.stage === 5 || s.demo)) {
+      g.hold = setTimeout(() => {
+        if (gesture !== g || g.moved || !sameDial(g)) return;
+        g.held = true;
+        stop();
+        render(14);
+      }, 700);
+    }
+    if (s.page === 34 && !turn && !editing) {
+      const q = rawHit(pt), p = wasm.logical(q.x, q.y);
+      const x = p >>> 16, y = p & 65535;
+      if (x >= 53 && x < 413 && y >= 143 && y < 223) {
+        g.picking = true;
+        render(5, q.x, q.y);
+      }
+    }
   };
   device.onpointermove = (e) => {
     if (!gesture || gesture.id !== e.pointerId) return;
     const p = physical(e),
       diff = Math.hypot(p.x - gesture.x, p.y - gesture.y);
+    if (gesture.held) return;
+    if (gesture.picking) {
+      if (s.page !== 34) return;
+      const q = rawHit(p), pos = wasm.logical(q.x, q.y);
+      const x = pos >>> 16, y = pos & 65535;
+      if (x >= 53 && x < 413 && y >= 143 && y < 223) render(5, q.x, q.y);
+      return;
+    }
     if (diff > (gesture.swipe ? 24 : 6)) gesture.moved = true;
     if (trackSwipe(gesture, p.x - gesture.x, p.y - gesture.y, false)) return;
     if (gesture.orbit && gesture.moved && s.shot) {
@@ -773,6 +806,8 @@ function attach() {
     const g = gesture;
     gesture = null;
     device.classList.remove('dragging');
+    clearTimeout(g.hold);
+    if (g.held || g.picking) return;
     const p = physical(e), dx = p.x - g.x, dy = Math.abs(p.y - g.y);
     if (trackSwipe(g, dx, p.y - g.y, true)) return;
     if (!g.moved && g.r < 233 && Math.abs(dx) <= 24 && dy <= 24) tap(g);
@@ -780,6 +815,7 @@ function attach() {
   device.oncontextmenu = (e) => e.preventDefault();
   device.onlostpointercapture = device.onpointercancel = (e) => {
     if (gesture?.id !== e.pointerId) return;
+    clearTimeout(gesture.hold);
     if (gesture.axis === 'y' && sameDial(gesture)) render(13, 0, 0);
     gesture = null;
     device.classList.remove('dragging');

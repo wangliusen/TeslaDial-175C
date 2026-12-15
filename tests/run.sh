@@ -4,12 +4,28 @@ cd "$(dirname "$0")/.."
 out=${1:-test-out}
 mkdir -p "$out"
 sh tests/phone.sh "$out"
+c++ -std=c++20 -O2 -Wall -Wextra -Werror -I main -I render/halo_a3d -isystem third_party/a3d/src render/halo_a3d/halo.cpp tests/matrix.cpp main/paint.cpp main/faces.cpp main/facepack.cpp main/glass.cpp -o "$out/matrix-test"
+"$out/matrix-test"
+c++ -std=c++20 -O2 -Wall -Wextra -Werror -DTEST_INCREMENTAL -I main tests/retro.cpp main/paint.cpp main/glass.cpp -o "$out/retro-test"
+"$out/retro-test"
 c++ -std=c++17 -O3 -Wall -Wextra -Werror -I main tests/panel.cpp -o "$out/panel-test"
 "$out/panel-test"
 c++ -std=c++20 -O2 -Wall -Wextra -Werror -I main tests/rotation.cpp main/glass.cpp -o "$out/rotation-test"
 "$out/rotation-test"
 c++ -std=c++20 -O2 -Wall -Wextra -Werror -I main tests/pointer.cpp main/glass.cpp -o "$out/pointer-test"
 "$out/pointer-test"
+c++ -std=c++20 -O2 -Wall -Wextra -Werror -DHALO_FAST_LIGHT -DHALO_SCANLINE -DTEST_INCREMENTAL \
+    -I main -I render/halo_a3d -isystem third_party/a3d/src render/halo_a3d/halo.cpp tests/hud.cpp \
+    main/ui.cpp main/paint.cpp main/facepack.cpp main/faces.cpp main/motion.cpp main/glass.cpp -o "$out/hud-test"
+"$out/hud-test" "$out/hud.ppm"
+c++ -std=c++20 -O2 -Wall -Wextra -Werror -DHALO_FAST_LIGHT -DHALO_SCANLINE \
+    -I main -I render/halo_a3d -isystem third_party/a3d/src render/halo_a3d/halo.cpp tests/jade.cpp \
+    main/ui.cpp main/paint.cpp main/facepack.cpp main/faces.cpp main/motion.cpp main/glass.cpp -o "$out/jade-test"
+"$out/jade-test"
+c++ -std=c++20 -O2 -Wall -Wextra -Werror -DHALO_FAST_LIGHT -DHALO_SCANLINE \
+    -I main -I render/halo_a3d -isystem third_party/a3d/src render/halo_a3d/halo.cpp tests/speed.cpp \
+    main/ui.cpp main/paint.cpp main/facepack.cpp main/faces.cpp main/motion.cpp main/glass.cpp -o "$out/speed-test"
+"$out/speed-test"
 c++ -std=c++20 -O2 -Wall -Wextra -Werror -I main -I render/halo_a3d -isystem third_party/a3d/src render/halo_a3d/halo.cpp -I components/teslable/generated/include -I components/teslable/nanopb tests/host.cpp main/ui.cpp main/paint.cpp main/facepack.cpp main/faces.cpp main/motion.cpp main/glass.cpp -o "$out/dial-test"
 "$out/dial-test" "$out"
 c++ -std=c++20 -O2 -Wall -Wextra -Werror -I main -I render/halo_a3d -isystem third_party/a3d/src render/halo_a3d/halo.cpp tests/motion.cpp main/ui.cpp main/paint.cpp main/faces.cpp main/facepack.cpp main/motion.cpp main/glass.cpp -o "$out/motion-test"

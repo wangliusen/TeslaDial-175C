@@ -1647,3 +1647,58 @@ body.markup .picker {
 #fixedInk::-webkit-color-swatch-wrapper { padding: 0; }
 #effects .two { display: grid; grid-template-columns: 1fr 1fr; }
 #effects .small { line-height: 1.6; }
+
+#retroColors { gap: 14px; }
+#retroControls { padding: 0; margin: 0; min-width: 0; border: 0; }
+#retroControls:disabled { opacity: .55; }
+#retroReset { color: var(--color); }
+#retroThemes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 15px;
+}
+#retroThemes button {
+  flex-direction: column;
+  gap: 5px;
+  border-radius: 11px;
+  border: 1px solid var(--hair);
+  font-size: 13px;
+  padding: 6px 5px 7px;
+}
+#retroThemes button:hover { border-color: #93bcb1; }
+#retroThemes button[aria-pressed="true"] {
+  color: var(--color);
+  font-weight: 620;
+  border-color: var(--accent);
+  background: var(--wash);
+}
+#retroThemes span {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border-radius: 6px;
+  background: #141919;
+}
+#retroThemes i { width: 18%; height: 12px; border-radius: 2px; margin: 0 1px; }
+#retroParts .row { min-height: 56px; border-bottom: 1px solid var(--line); }
+#retroParts label { margin-right: auto; cursor: pointer; }
+#retroParts input {
+  height: 34px;
+  min-width: 0;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--panel);
+}
+#retroParts input[type=color] { width: 45px; padding: 4px; cursor: pointer; }
+#retroParts input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+#retroParts input[type=color]::-webkit-color-swatch { border: 1px solid #0001; border-radius: 4px; }
+#retroParts input[type=text] {
+  width: 88px;
+  text-align: center;
+  font: 14px ui-monospace, Menlo, Consolas, monospace;
+  text-transform: uppercase;
+}
+#retroHint { color: var(--muted); font-size: 13px; line-height: 1.7; }

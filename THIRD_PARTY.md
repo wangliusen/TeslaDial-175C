@@ -1,5 +1,7 @@
 # 第三方来源与变更
 
+- 2026-12-14，v0.8.21 修改 TeslaBLE 的 `include/vehicle.h` 和 `src/vehicle.cpp`。允许写入确认等待期间只处理接收消息，已建立会话的限时被动查询可在同轮任务中发出，组包直接使用接收缓冲区解码。保留请求关联、认证、重放检查和确认后的回复时限。
+
 - 2026-12-13，v0.7.3 修改 TeslaBLE 的 `include/client.h`、`src/client.cpp`、`include/vehicle.h`、`src/vehicle.cpp`，让被动行车请求按需同时选择 DriveState 与 ChargeState，保留原有单项读取接口的默认行为。
 
 - 2026-12-13，v0.7.2 修改 TeslaBLE 的 `include/vehicle.h` 和 `src/vehicle.cpp`。新增仅用于被动 DriveState 读取的 `latest_drive_poll`，允许回复窗口到期后释放已过期的单次请求。保留原配对、会话认证、签名校验和其他命令的重试流程。

@@ -86,11 +86,25 @@ static void rejectPlaintext(Vehicle &car) {
     payload.size = encoded.size();
     auto frame = pack(UniversalMessage_RoutableMessage_fields, &envelope);
     frame.insert(frame.begin(), {uint8_t(frame.size() >> 8), uint8_t(frame.size())});
+    unsigned raw = 0, decoded = 0;
+    car.set_raw_message_callback([&](const Bytes &received) {
+        assert(received == frame);
+        ++raw;
+    });
+    car.set_message_callback([&](const auto &) { ++decoded; });
     car.on_rx_data(Bytes(frame.begin(), frame.begin() + 3));
-    car.loop();
+    car.loop(false);
+    assert(!raw && !decoded);
     car.on_rx_data(Bytes(frame.begin() + 3, frame.end()));
-    car.loop();
-    assert(!displayed);
+    car.loop(false);
+    assert(raw == 1 && decoded == 1 && !displayed);
+    car.set_raw_message_callback(nullptr);
+    auto two = frame;
+    two.insert(two.end(), frame.begin(), frame.end());
+    car.on_rx_data(two);
+    car.loop(false);
+    assert(raw == 1 && decoded == 3 && !displayed);
+    car.set_message_callback(nullptr);
     car.set_drive_state_callback(nullptr);
     car.set_correlated_charge_state_callback(nullptr);
 }
@@ -116,14 +130,20 @@ static void driveWindow() {
     auto &q = v.get_command_queue_for_testing();
     assert(q.size() == 1);
     auto cmd = q.front();
+    v.loop(false);
+    assert(cmd->state == CommandState::IDLE && wire->writes == 0);
     assert(cmd->domain == UniversalMessage_Domain_DOMAIN_INFOTAINMENT &&
            cmd->wake_policy == WakePolicy::NO_WAKE_SKIP && cmd->drive_window == milliseconds(750));
     cmd->state = CommandState::WAITING_FOR_RESPONSE;
     cmd->last_tx_at = steady_clock::now() - seconds(2);
+    v.loop(false);
+    assert(cmd->drive_wait_since == steady_clock::time_point{} && q.size() == 1);
     v.loop(); // Long fragmented TX does not exhaust the reply budget.
     assert(q.size() == 1 && !cmd->retry_count && !timeouts);
     v.rx_buffer_for_testing() = {0x00, 0x65, 0x0c};
     cmd->drive_wait_since -= milliseconds(751);
+    v.loop(false);
+    assert(q.size() == 1 && !timeouts && wire->writes == 0);
     v.loop();
     assert(q.empty() && timeouts == 1 && wire->writes == 0 && v.rx_buffer_for_testing().empty());
     v.set_poll_result_callback([&](const auto &name, const OperationResult &r) {

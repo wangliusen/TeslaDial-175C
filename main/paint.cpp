@@ -1,4 +1,6 @@
 #include "paint.hpp"
+#include "panel.hpp"
+#include "speed_face.hpp"
 #include <cmath>
 #include <cassert>
 #include <iterator>
@@ -10,7 +12,7 @@ struct Glyph {
 };
 #include "glyphs.inc"
 
-static const Glyph &lookup(int size, unsigned c) {
+static constexpr const Glyph &lookup(int size, unsigned c) {
     uint32_t key = (size << 16) | c;
     auto g = std::lower_bound(std::begin(glyphs), std::end(glyphs), key,
                               [](const Glyph &v, uint32_t k) { return v.key < k; });
@@ -31,7 +33,7 @@ static uint32_t decode(const char *&ptr) {
         c = (c << 6) | (uint8_t(*ptr++) & 63);
     return c;
 }
-static inline uint16_t blend(uint16_t bg, uint16_t fg, unsigned alpha) {
+static constexpr uint16_t blend(uint16_t bg, uint16_t fg, unsigned alpha) {
     if (alpha == 15)
         return fg;
     unsigned w = 15 - alpha;
@@ -135,15 +137,160 @@ void Paint::arc(int radius, int width, int start, int sweep, uint16_t color) {
         }
     }
 }
-void Paint::label(int cx, int cy, const std::string &s, int size, uint16_t color, int gap) {
-    if (s.empty())
-        return;
+static int labelStart(int cx, const std::string &s, int size, int gap) {
     int width = -gap;
     const char *p = s.c_str();
     for (; *p;)
         width += lookup(size, decode(p)).advance + gap;
-    int x = cx - width / 2, base = cy + int(size * .374f + .5f);
-    p = s.c_str();
+    return cx - width / 2;
+}
+static constexpr int baseline(int cy, int size) {
+    return cy + int(size * .374f + .5f);
+}
+namespace speed {
+namespace {
+constexpr int base = baseline(cy, font) - top;
+// A 4-bit pair yields two RGB565 pixels in display order, including the
+// same antialiased edge values as Paint::label on a black background.
+constexpr auto pairs = [] {
+    std::array<uint32_t, 256> table{};
+    for (unsigned i = 0; i < 256; ++i) {
+        uint32_t a = __builtin_bswap16(blend(0, 0xffff, i >> 4));
+        uint32_t b = __builtin_bswap16(blend(0, 0xffff, i & 15));
+        table[i] = a | (b << 16);
+    }
+    return table;
+}();
+template <unsigned digit>
+constexpr auto mask = [] {
+    constexpr auto g = lookup(font, '0' + digit);
+    static_assert(g.advance == advance && g.x <= 0 && g.w + g.x >= advance && !(g.x & 1) && !(g.w & 1));
+    static_assert(base + g.y >= 0 && base + g.y + g.h <= rows * block);
+    std::array<Band, rows> table{};
+    for (int y = 0; y < rows; ++y) {
+        for (int x = 0; x < columns; ++x) {
+            int any = 0, all = 255;
+            for (int j = 0; j < block; ++j) {
+                int v = y * block + j - base - g.y;
+                if (v < 0 || v >= g.h) {
+                    all = 0;
+                    continue;
+                }
+                const auto *row = pixels + g.offset + (v * g.w + x * block - g.x) / 2;
+                for (int i = 0; i < block / 2; ++i) {
+                    any |= row[i];
+                    all &= row[i];
+                }
+            }
+            if (any)
+                table[y].occupied |= 1 << x;
+            if (all == 255)
+                table[y].solid |= 1 << x;
+        }
+    }
+    return table;
+}();
+constexpr const Band *masks[] = {mask<0>.data(), mask<1>.data(), mask<2>.data(), mask<3>.data(),
+                                 mask<4>.data(), mask<5>.data(), mask<6>.data(), mask<7>.data(),
+                                 mask<8>.data(), mask<9>.data()};
+constexpr auto *zero = &lookup(font, '0');
+static_assert(&lookup(font, '9') == zero + 9);
+} // namespace
+const Band *bands(unsigned digit) {
+    return masks[digit];
+}
+
+void Window::paint(uint16_t *dst) const {
+    const int down = hud ? -w : w;
+    const bool side = level == 900 || level == -900;
+    const int width = side ? h : w;
+    const int height = side ? w : h;
+    int origin = hud ? (h - 1) * w : 0, dx = 1, dy = down;
+    if (level == 900) {
+        origin += w - 1;
+        dx = down;
+        dy = -1;
+    } else if (level == -900) {
+        origin += (h - 1) * down;
+        dx = -down;
+        dy = 1;
+    } else if (level == 1800 || level == -1800) {
+        origin += (h - 1) * down + w - 1;
+        dx = -1;
+        dy = -down;
+    }
+    // Clear old side margins and tracking only when the digit count changes.
+    if (width > advance)
+        std::memset(dst, 0, w * h * sizeof(*dst));
+    for (int k = 0; k < value.count; ++k) {
+        const int start = value.position(k) - left;
+        const int first = std::max(0, start), end = std::min(width, start + advance);
+        if (end <= first)
+            continue;
+        const auto &g = zero[value.glyph[k]];
+        for (int j = 0; j < height; ++j) {
+            const int v = row + j - base - g.y;
+            const int offset = origin + j * dy + first * dx;
+            if (v < 0 || v >= g.h) {
+                for (int i = 0; i < end - first; ++i)
+                    dst[offset + i * dx] = 0;
+                continue;
+            }
+            const auto *src = pixels + g.offset + (v * g.w + first - start - g.x) / 2;
+            if (dx == 1) {
+                for (int i = 0; i < end - first; i += 2) {
+                    const auto pair = pairs[*src++];
+                    std::memcpy(dst + offset + i, &pair, sizeof(pair));
+                }
+            } else {
+                for (int i = 0; i < end - first; i += 2) {
+                    const auto pair = pairs[*src++];
+                    dst[offset + i * dx] = uint16_t(pair);
+                    dst[offset + (i + 1) * dx] = uint16_t(pair >> 16);
+                }
+            }
+        }
+    }
+}
+} // namespace speed
+
+// The upright Jade speed label is alone on a black band. Erase the union
+// of the old and new glyph bounds, including changes in centering at 9/10
+// and 99/100. Negative tracking can put a neighbor inside that rectangle.
+void Paint::replaceNumber(int cx, int cy, const std::string &before, int oldSize, const std::string &after,
+                          int size, uint16_t ink, int gap, panel::Damage &damage) {
+    int left = diameter, right = 0, top = diameter, bottom = 0;
+    const bool sameLayout = oldSize == size && before.size() == after.size();
+    auto include = [&](const std::string &text, int font) {
+        int x = labelStart(cx, text, font, gap), base = baseline(cy, font);
+        for (size_t i = 0; i < text.size(); ++i) {
+            const auto &g = lookup(font, text[i]);
+            // Both built-in speed fonts have tabular digits. The placeholder
+            // has a different advance, so always include it in a transition.
+            if (!sameLayout || before[i] != after[i]) {
+                left = std::min(left, x + g.x);
+                right = std::max(right, x + g.x + g.w);
+            }
+            top = std::min(top, base + g.y);
+            bottom = std::max(bottom, base + g.y + g.h);
+            x += g.advance + gap;
+        }
+    };
+    include(before, oldSize);
+    include(after, size);
+    if (left >= right)
+        return;
+    rect(left, top, right - left, bottom - top, 0, black);
+    label(cx, cy, after, size, ink, gap, left, right);
+    for (int y = std::max(top, 0) / panel::rows * panel::rows; y < std::min(bottom, diameter); y += panel::rows)
+        damage.mark(y, left, right);
+}
+void Paint::label(int cx, int cy, const std::string &s, int size, uint16_t color, int gap, int clipLeft,
+                  int clipRight) {
+    if (s.empty())
+        return;
+    int x = labelStart(cx, s, size, gap), base = baseline(cy, size);
+    const char *p = s.c_str();
     while (*p) {
         const auto &g = lookup(size, decode(p));
         auto m = pixels + g.offset;
@@ -163,15 +310,15 @@ void Paint::label(int cx, int cy, const std::string &s, int size, uint16_t color
             x += g.advance + gap;
             continue;
         }
-        for (int j = 0; j < g.h; ++j) {
+        const int first = std::max(0, std::max(0, clipLeft) - x - g.x);
+        const int end = std::min<int>(g.w, std::min(diameter, clipRight) - x - g.x);
+        for (int j = 0; first < end && j < g.h; ++j) {
             int v = j + g.y + base;
             if (v < 0 || v >= diameter)
                 continue;
             auto row = buf + v * stride;
-            for (int i = 0; i < g.w; ++i) {
+            for (int i = first; i < end; ++i) {
                 int u = x + g.x + i, k = j * g.w + i;
-                if (u < 0 || u >= diameter)
-                    continue;
                 uint8_t a = (k & 1) ? m[k / 2] & 15 : m[k / 2] >> 4;
                 if (a)
                     row[u] = blend(row[u], color, a);

@@ -47,8 +47,9 @@ int main(int argc, char **argv) {
         assert(request.op == Op::None);
         frame(0);
     };
-    assert(shelf().size() == 3 && shelf().lookup("factory.summer") == 2 && shelf().lookup("studio.halo") == 0 &&
-           shelf().lookup("studio.jade") == 1);
+    assert(shelf().size() == 6 && shelf().lookup("factory.speed") == 5 && shelf().lookup("studio.retro") == 4 &&
+           shelf().lookup("studio.matrix") == 3 && shelf().lookup("factory.summer") == 2 &&
+           shelf().lookup("studio.halo") == 0 && shelf().lookup("studio.jade") == 1);
     ui.begin(live, 55, now);
     frame(0);
     assert(ui.screen() == Screen::Welcome);
@@ -62,20 +63,22 @@ int main(int argc, char **argv) {
         for (int t = 50; t <= 20000; t += 50) {
             frame(50);
             assert(mesh == (which == 0) && ui.demo() && !ui.wantsAudio());
+            if (which == jadeFace)
+                assert(pose == Pose{} && !ui.wantsImu());
             if (t == 2500) {
-                assert(pose.tiltY < -125 && pixels != start);
+                assert((which == jadeFace || pose.tiltY < -125) && pixels != start);
                 save(tag + "-accelerate");
             }
             if (t == 6000) {
-                assert(pose.tiltX < -150);
+                assert(which == jadeFace || pose.tiltX < -150);
                 save(tag + "-left");
             }
             if (t == 10000) {
-                assert(pose.tiltX > 150);
+                assert(which == jadeFace || pose.tiltX > 150);
                 save(tag + "-right");
             }
             if (t == 15500) {
-                assert(pose.tiltY > 125);
+                assert(which == jadeFace || pose.tiltY > 125);
                 save(tag + "-brake");
             }
         }
@@ -182,7 +185,7 @@ int main(int argc, char **argv) {
         }
         assert(ui.demo() && !ui.showingClock() && !ui.wantsPhone());
         ui.touch(233, 233, now, 1);
-        assert(ui.face() == haloFace);
+        assert(ui.face() == matrixFace);
         for (auto stage : {Stage::Scanning, Stage::Gatt, Stage::Verifying, Stage::Retry}) {
             live.stage = stage;
             frame(80000);
@@ -402,9 +405,9 @@ int main(int argc, char **argv) {
     live.drive.speed = 35;
     live.drive.gear = 'D';
     frame(100);
-    for (int i : {1, 2, 0}) {
+    for (int i = 1; i <= builtins; ++i) {
         key(SideKey::Next);
-        assert(ui.screen() == Screen::Home && ui.face() == i);
+        assert(ui.screen() == Screen::Home && ui.face() == i % builtins);
     }
     key(SideKey::Power);
     live.drive.speed = 42;

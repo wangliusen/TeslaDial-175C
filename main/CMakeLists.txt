@@ -13,6 +13,9 @@ target_compile_options(${COMPONENT_LIB} PRIVATE -fstack-usage)
 # IMU validation and telemetry must retain normal finite/NaN handling.
 set_source_files_properties("../render/halo_a3d/halo.cpp" PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
 
+# Optimize the RGB565 compositing and projection loops without fast-math.
+set_source_files_properties("faces.cpp" "glass.cpp" PROPERTIES COMPILE_OPTIONS "-O3")
+
 # Set TESLADIAL_SCANLINE=OFF at configure time for the original A3D renderer.
 option(TESLADIAL_SCANLINE "Use the S3 scanline 3D renderer for Halo" ON)
 if(TESLADIAL_SCANLINE)

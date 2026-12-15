@@ -20,6 +20,55 @@ ImuSample frame(float degrees, float dps, float pitch, float right, float forwar
     float u = k + z * forward;
     return {{u * c + s * right, u * s - c * right, z - k * forward}, {0, 0, -dps}, ms};
 }
+void gentleMotion() {
+    Mount m;
+    for (int direction : {-1, 1}) {
+        MotionEffect effect;
+        MotionFilter filter;
+        auto live = sample(0);
+        live.drive.speed = 5;
+        assert(allowSwing(live, {}));
+        Pose p;
+        for (int t = 0; t < 1800; t += 9) {
+            float g = t < 500 ? .004f * ((t / 9) % 2 ? 1 : -1) : t < 950 ? .03f * direction : 0.f;
+            auto r = filter.step(frame(13, 0, 19, 0, g, t), true);
+            if (t % 18) continue;
+            p = effect.update(m, r, allowSwing(live, {}), t);
+            if (t < 500) assert(!p.tilted());
+            if (t == 810) {
+                cout << "5 km/h, " << .03f * direction << " g after 0.31 s: tiltY=" << p.tiltY
+                     << ", matrix displacement=" << -p.tiltY / 4 << " px\n";
+                assert(-p.tiltY * direction >= 32 && !p.tiltX);
+            }
+        }
+        assert(!p.tilted());
+        live.drive.speed = 0;
+        assert(!allowSwing(live, {}));
+        // Slow motion through the wrap point, IMU and display clocks asynchronous.
+        MotionEffect slow;
+        int last = 0, changed = 0;
+        for (int i = 0; i <= 120; ++i) {
+            int now = i * 1000 / 60, stamp = now / 9 * 9;
+            float angle = direction * remainder(170.f + stamp * .01f, 360.f);
+            int level = slow.update(m, {stamp, true, false, angle}, false, now).level;
+            if (i > 4) {
+                int step = direction * int(remainder(double(level - last), 3600.));
+                assert(step >= 0 && step <= 3);
+                changed += step > 0;
+                assert(errorAngle(level * .1f, direction * (170.f + now * .01f)) < .35f);
+            }
+            last = level;
+        }
+        assert(changed >= 112);
+        MotionEffect still;
+        for (int i = 0; i < 180; ++i) {
+            int t = i * 17;
+            auto pose = still.update(m, {t, true, true, .04f * (i % 3 - 1)}, false, t);
+            assert(pose.level == 0);
+        }
+    }
+    cout << "PASS  gentle acceleration, braking, static noise, slow turns and wraparound\n";
+}
 void sensors() {
     uint8_t wire[12] = {0, 32, 0, 240, 0, 8, 32, 0, 0, 224, 0, 64};
     auto raw = unpackQmi(wire, 777);
@@ -392,6 +441,7 @@ void menus(const string &dir) {
 } // namespace
 int main(int argc, char **argv) {
     sensors();
+    gentleMotion();
     renderer();
     menus(argc > 1 ? argv[1] : "");
     cout

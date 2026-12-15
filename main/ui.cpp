@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "faces.hpp"
+#include "face_color.hpp"
 #include <cstdio>
 #include <cassert>
 #include <cmath>
@@ -10,7 +11,10 @@ static string num(int n, const char *unit = "") {
     return n == missing ? "-" : std::to_string(n) + unit;
 }
 static string displayName(int index) {
-    return index == haloFace ? "流光" : index == jadeFace ? "墨玉" : shelf().at(index).name;
+    if (index == speedFace)
+        return "车速测试";
+    if (index == retroFace) return "复古";
+    return index == haloFace ? "流光" : index == jadeFace ? "墨玉" : index == matrixFace ? "点阵" : shelf().at(index).name;
 }
 // Local 20 s drive. The animation never writes to state_ or the BLE transport.
 struct DemoDrive {
@@ -42,10 +46,13 @@ void Ui::exitDemo() {
     plan = restorePlan_;
     prefs_ = restore_;
     mount_ = restoreMount_;
+    matrixGravity_ = restoreGravity_;
     light_ = restoreLight_;
     overrideLight_ = restoreOverride_;
     overrideBand_ = restoreBand_;
     rangeMode_ = restoreRange_;
+    hud_ = restoreHud_;
+    colors_ = restoreColors_;
     selectFace(restoreFace_);
     scene_ = 0;
     previewEffect_ = {};
@@ -66,7 +73,7 @@ bool Ui::canCalibrate() const {
 }
 void Ui::motion(const Reading &input, bool available) {
     auto r = input.fresh(now_) ? input : Reading{};
-    if ((page_ == Screen::Motion || page_ == Screen::Align) &&
+    if (((page_ == Screen::Motion && !fixedFace(face_)) || page_ == Screen::Align) &&
         (available != available_ || r.still != reading_.still || r.upright != reading_.upright ||
          (r.ms < 0) != (reading_.ms < 0)))
         dirty_ = true;
@@ -76,8 +83,22 @@ void Ui::motion(const Reading &input, bool available) {
 Pose Ui::pose() {
     if (!available_ || asleep_)
         return {};
+    if (fixedOrientation()) {
+        // Keep only deliberate installation offsets. No sensor drift, spring
+        // settling or simulated cornering, even on the first frame after a switch.
+        const int level = mount_.quarter == 3 ? -900 : mount_.quarter * 900;
+        return Pose{hud() ? -level : level};
+    }
     bool ride = page_ == Screen::Home && !demo_ && allowSwing(state_, {});
     auto live = effect_.update(mount_, reading_, ride, now_);
+    if (hud()) {
+        // Flip after projection in the panel driver. Negating roll here
+        // keeps the reflection axis horizontal in the leveled dial.
+        // On a flat dashboard gravity has no reliable in-plane heading.
+        if (mount_.level && !reading_.upright)
+            live.level = mount_.quarter == 3 ? -900 : 900 * mount_.quarter;
+        live.level = -live.level;
+    }
     if (demo_ && page_ == Screen::Home && !scene_) {
         const auto car = driveAt(rideMs_);
         Reading synthetic{now_, true, false, 0, car.side, car.forward, {}};
@@ -251,6 +272,7 @@ void Ui::offerVin(const char *value) {
 }
 void Ui::begin(const Snapshot &s, int light, int64_t now, Preferences prefs, Mount mount, bool rangeMode) {
     rangeMode_ = rangeMode;
+    hud_ = restoreHud_ = false;
     selectFace(0);
     mount_ = mount.valid() ? mount : Mount{};
     reading_ = {};
@@ -272,15 +294,21 @@ void Ui::begin(const Snapshot &s, int light, int64_t now, Preferences prefs, Mou
 }
 bool Ui::update(const Snapshot &s, int64_t now) {
     if (demo_ && page_ == Screen::Home && !scene_) {
+        const auto before = rideMs_;
         rideMs_ = (rideMs_ + std::max<int64_t>(0, now - now_)) % 20000;
-        dirty_ = true;
+        dirty_ |= !fixedFace(face_) || driveAt(before).speed != driveAt(rideMs_).speed;
     }
     now_ = now;
     if (waiting_ && (s.stage != state_.stage || std::strcmp(s.vin, state_.vin) || now - lastChange_ > 1200))
         waiting_ = false;
     if (!(s == state_)) {
-        if (!demo_)
-            dirty_ = true;
+        if (!demo_) {
+            const bool fixed = fixedFace(face_) && onDial() && s.stage == Stage::Live;
+            dirty_ |= !fixed || s.drive.speed != state_.drive.speed;
+            if (fixed && face_ == jadeFace)
+                dirty_ |= s.drive.gear != state_.drive.gear || s.battery.soc != state_.battery.soc ||
+                          (rangeMode_ && s.battery.km != state_.battery.km);
+        }
         state_ = s;
     }
     // Offline sessions survive retries, but never hide a restored live
@@ -322,9 +350,13 @@ bool Ui::update(const Snapshot &s, int64_t now) {
             go(Screen::Home);
         if (page_ == Screen::Done && now - lastChange_ > 2400)
             go(Screen::Home);
-        if (moving(s) && page_ != Screen::Home)
+        if (editingColor() && s.stage != Stage::Live)
+            go(Screen::Home);
+        if (moving(s) && page_ != Screen::Home && !editingColor())
             go(Screen::Home);
     }
+    if (editingColor() && now - lastTouch_ >= (moving(s) && !demo_ ? 12000 : 60000))
+        go(Screen::Home);
     if (page_ == Screen::StylePreview && !demo_ && !parkedForDemo())
         go(Screen::Home);
     if (page_ == Screen::Preview && now - lastChange_ >= 16000)
@@ -370,7 +402,7 @@ bool Ui::update(const Snapshot &s, int64_t now) {
     }
     bool idle =
         page_ == Screen::Home && !demo_ && !moving(s) && (s.stage != Stage::Live || s.drive.gear == 'P');
-    if (!idle && (!sleeping_ || demo_) && page_ != Screen::ClockPreview)
+    if (!idle && !editingColor() && (!sleeping_ || demo_) && page_ != Screen::ClockPreview)
         lastTouch_ = now;
     dim_ = idle && !sleeping_ && now - lastTouch_ > 90000;
     if (!demo_ && s.stage != Stage::Live)
@@ -425,17 +457,48 @@ Request Ui::slideLight(int lift, LightSlide phase, int64_t now) {
     }
     return r;
 }
+void Ui::customize(int64_t now) {
+    if (face_ == speedFace || (page_ != Screen::Home && page_ != Screen::Settings) || waiting_ || asleep_ ||
+        (!demo_ && state_.stage != Stage::Live))
+        return;
+    now_ = lastTouch_ = now;
+    dim_ = colorError_ = pendingColor_ = false;
+    draftPalette_ = colors_[face_];
+    part_ = face_ == retroFace && draftPalette_.needle != draftPalette_.accent ? 2 : 0;
+    pickX_ = pickY_ = -1;
+    go(Screen::Colors);
+}
+void Ui::colorSaved(bool ok) {
+    if (!pendingColor_)
+        return;
+    pendingColor_ = false;
+    if (ok) {
+        colors_[face_] = draftPalette_;
+        go(Screen::Home);
+    } else {
+        colorError_ = true;
+        dirty_ = true;
+    }
+}
 void Ui::sideKey(SideKey key, int64_t now) {
     if (key == SideKey::Power) {
         now_ = lastTouch_ = now;
+        if (editingColor()) go(Screen::Home);
         manualOff_ = !asleep_;
         asleep_ = manualOff_;
         dim_ = false;
         dragLight_ = -1;
         lightUntil_ = 0;
         dirty_ = true;
-    } else if (key == SideKey::Next && !asleep_ && page_ == Screen::Home && !waiting_ &&
-               (demo_ || state_.stage == Stage::Live)) {
+    } else if (key == SideKey::Hud && onDial()) {
+        hud_ = !hud_;
+        now_ = lastTouch_ = now;
+        dim_ = false;
+        dragLight_ = -1;
+        lightUntil_ = 0;
+        animation_ = {};
+        dirty_ = true;
+    } else if (key == SideKey::Next && onDial()) {
         // Match a left swipe, even if the parked screen has dimmed.
         dim_ = false;
         touch(0, 0, now, 1);
@@ -461,7 +524,7 @@ Request Ui::touch(int x, int y, int64_t now, int swipe) {
         dirty_ = true;
         return r;
     }
-    if (waiting_ || (!demo_ && moving(state_)))
+    if (waiting_ || (!demo_ && moving(state_) && !editingColor()))
         return r;
     if (demo_ && page_ == Screen::Home && demoTarget_.contains(x, y)) {
         nextDemo();
@@ -478,9 +541,45 @@ Request Ui::touch(int x, int y, int64_t now, int swipe) {
     if (!code)
         return r;
     dirty_ = true;
+    if (editingColor()) {
+        colorError_ = false;
+        if (page_ == Screen::ColorPreview)
+            go(Screen::Colors);
+        else if (code == Back)
+            go(Screen::Home);
+        else if (code == PreviewColor)
+            go(Screen::ColorPreview);
+        else if (code == ApplyColor) {
+            if (demo_ || draftPalette_ == colors_[face_]) {
+                colors_[face_] = draftPalette_;
+                go(Screen::Home);
+            } else {
+                pendingColor_ = true; // The device or simulator acknowledges the write synchronously.
+            }
+        } else if (code >= SelectInk && code < SelectInk + int(std::size(inks_))) {
+            part_ = code - SelectInk;
+            pickX_ = pickY_ = -1;
+        } else if (code == OriginalColor) {
+            pickX_ = pickY_ = -1;
+            draftPalette_ = {};
+            part_ = 0;
+        } else if (code == ChooseColor || (code >= Swatch && code < Swatch + 8)) {
+            pickX_ = code == ChooseColor ? x : -1;
+            pickY_ = code == ChooseColor ? y : -1;
+            const auto chosen = code == ChooseColor ? picker::color(x, y) : picker::presets[code - Swatch];
+            draftPalette_.*inks_[part_] = chosen;
+            if (part_ == 0)
+                draftPalette_.needle = chosen;
+        }
+        return r;
+    }
     if (code >= Key) {
         if (vin_.size() < 17)
             vin_ += char(code - Key);
+    } else if (code == EditColor) {
+        customize(now);
+    } else if (code == ToggleMatrix) {
+        setMatrixGravity(!matrixGravity_);
     } else if (code >= Swing) {
         mount_.swing = uint8_t(code - Swing);
     } else if (code >= EditBand) {
@@ -546,9 +645,12 @@ Request Ui::touch(int x, int y, int64_t now, int swipe) {
             restoreOverride_ = overrideLight_;
             restoreBand_ = overrideBand_;
             restoreRange_ = rangeMode_;
+            restoreHud_ = hud_;
             restore_ = prefs_;
             restoreMount_ = mount_;
+            restoreGravity_ = matrixGravity_;
             restoreFace_ = face_;
+            restoreColors_ = colors_;
             prefs_ = {};
             mount_.swing = 2;
             go(Screen::Home);
@@ -715,7 +817,29 @@ Request Ui::touch(int x, int y, int64_t now, int swipe) {
         }
     return r;
 }
-bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
+Ui::Readout Ui::readout() const {
+    auto s = demo_ ? sample(scene_) : state_;
+    if (demo_ && !scene_) s.drive.speed = driveAt(rideMs_).speed;
+    return {face_, s.drive.speed, s.battery.soc, rangeMode_ ? s.battery.km : missing,
+            lightUntil_ ? brightness() : -1, s.drive.gear, demo_, rangeMode_, palette(face_)};
+}
+// After a full paint the panel itself retains the test face. Only use
+// this shortcut while its transform, touch zones and demo label stay put.
+bool Ui::takeSpeedDelta(speed::Delta &out) {
+    if (face_ != speedFace || !onDial() || !animation_.cached || animation_.lastDemo != demo_)
+        return false;
+    const int value =
+        demo_ ? (scene_ ? sample(scene_).drive.speed : driveAt(rideMs_).speed) : state_.drive.speed;
+    out = {speed::Reading::from(animation_.current), speed::Reading::from(value)};
+    if (!out.before.count || !out.after.count) {
+        out = {};
+        return false; // The "--" placeholder has a different advance.
+    }
+    animation_.current = value;
+    dirty_ = false;
+    return true;
+}
+bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel, HaloFrame haloFrame) {
     count_ = 0;
     dirty_ = false;
     demoTarget_ = {};
@@ -726,13 +850,18 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         return false;
     }
     animation_.partial = false;
-    g.incremental = projectLevel && (!pose.level || digitsOnly()) && page_ == Screen::Home;
+    g.haloFrame = haloFrame;
+    g.incremental = projectLevel && (!pose.level || digitsOnly() || face_ == jadeFace) && page_ == Screen::Home;
     if (projectLevel)
         g.level = pose.level;
-    auto s = demo_ ? sample(page_ == Screen::Home ? scene_ : 0) : state_;
+    if (face_ == matrixFace && !digitsOnly()) {
+        g.tiltX = g.tiltY = 0;
+        g.incremental = false;
+    }
+    auto s = demo_ ? sample(page_ == Screen::Home || editingColor() ? scene_ : 0) : state_;
     // A live dial owns its whole surface. In particular Halo already replaces
     // every visible pixel, so an extra 434 kB clear would just evict the display cache.
-    if (page_ != Screen::StylePreview && page_ != Screen::Preview &&
+    if (page_ != Screen::StylePreview && page_ != Screen::Preview && page_ != Screen::ColorPreview &&
         !(page_ == Screen::Home && s.stage == Stage::Live))
         g.rect(0, 0, diameter, diameter, 0, black);
     if (demo_ && !scene_) {
@@ -956,11 +1085,14 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         }
         if (s.stage == Stage::Live) {
             animation_.lightBadge = lightUntil_ != 0;
-            energyArea_ = drawDrive(g, s, face_, demo_, rangeMode_, &animation_, now_);
+            energyArea_ = drawDrive(g, s, face_, demo_, rangeMode_, &animation_, now_, palette(face_));
             if (demo_)
-                demoTarget_ = shelf().at(face_).motion() ? EnergyArea{127, 44, 24, 349}
-                              : g.projected              ? EnergyArea{113, 57, 26, 233}
-                                                         : EnergyArea{66, 52, 35, 337};
+                demoTarget_ = face_ == speedFace           ? EnergyArea{76, 52, 25, 233}
+                              : face_ == retroFace         ? EnergyArea{296, 54, 20, 233}
+                              : face_ == matrixFace        ? EnergyArea{83, 50, 25, 233}
+                              : shelf().at(face_).motion() ? EnergyArea{127, 44, 24, 349}
+                              : g.projected                ? EnergyArea{113, 57, 26, 233}
+                                                           : EnergyArea{66, 52, 35, 337};
         } else {
             txt(72, status(s.stage), amber);
             txt(190, "--", grey, 232);
@@ -998,8 +1130,11 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         break;
     case Screen::Settings:
         head("表盘设置", demo_ ? "演示模式" : "停车设置");
-        txt(179, "当前表盘   " + displayName(face_), mint, 24);
-        button(157, 276, 158, 54, "回正与倾斜", MotionPage, deep);
+        if (face_ != speedFace && (demo_ || s.stage == Stage::Live))
+            button(233, 183, 300, 58, displayName(face_) + "  ·  配色", EditColor, slab);
+        else
+            txt(179, "当前表盘   " + displayName(face_), mint, 24);
+        button(157, 276, 158, 54, fixedFace(face_) ? "固定方向" : "回正与倾斜", MotionPage, deep);
         button(320, 276, 156, 54, "切换表盘", StylesPage, mint);
         if (demo_) {
             txt(345, "下一个演示", mint, 18);
@@ -1010,6 +1145,66 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         }
         foot("返回菜单", Back);
         break;
+    case Screen::Colors: {
+        using namespace picker;
+        const bool rainbow = face_ == haloFace ||
+                             (shelf().at(face_).motion() && shelf().at(face_).spec().stops > 1);
+        const bool split = face_ == retroFace;
+        const auto selected = draftColor();
+        txt(split ? 24 : 41, colorError_ ? "未保存 · 请重试" : displayName(face_) + (demo_ ? " · 演示" : " · 配色"),
+            colorError_ || demo_ ? amber : grey, 18);
+        g.label(split ? 147 : 124, split ? 60 : 94, string(1, s.drive.gear), 30, s.drive.gear == 'R' ? amber : mint);
+        txt(split ? 58 : 92, num(s.drive.speed), snow, split ? 40 : 70);
+        g.label(split ? 318 : 350, split ? 62 : 100, "km/h", 18, grey);
+        if (split) {
+            constexpr const char *labels[] = {"联动", "外圈", "内圈", "指针", "数字"};
+            static_assert(std::size(labels) == std::size(inks_));
+            for (int i = 0; i < int(std::size(inks_)); ++i)
+                button(93 + 70 * i, 109, 66, 42, labels[i], SelectInk + i, part_ == i ? mint : slab, 18);
+        }
+        // One column per hue, with lighter tints towards the lower edge.
+        for (int row = 0; row < height; ++row) {
+            auto *dst = buf + (top + row) * stride + left;
+            for (int col = 0; col < width; ++col)
+                dst[col] = rgb(picker::color(left + col, top + row));
+        }
+        zone(left, top, width, height, ChooseColor);
+        if (pickX_ >= 0) {
+            g.rect(pickX_-11, pickY_-11, 22, 22, 11, black);
+            g.rect(pickX_-9, pickY_-9, 18, 18, 9, snow);
+            g.rect(pickX_-6, pickY_-6, 12, 12, 6, rgb(selected));
+        }
+        for (int i = 0; i < 8; ++i) {
+            int x = 65 + i * 48;
+            if (selected == presets[i]) {
+                g.rect(x-22, 237, 44, 44, 22, snow);
+                g.rect(x-19, 240, 38, 38, 19, black);
+            }
+            g.rect(x-16, 243, 32, 32, 16, rgb(presets[i]));
+            zone(x-24, 234, 48, 50, Swatch+i);
+        }
+        button(150, 318, 154, 48, rainbow ? "随速变色" : "默认配色", OriginalColor,
+               draftPalette_ == FaceColors{} ? mint : slab, 24);
+        if (selected) {
+            char hex[8];
+            std::snprintf(hex, sizeof hex, "#%06X", unsigned(selected & 0xffffff));
+            g.rect(251, 305, 26, 26, 13, rgb(selected));
+            g.label(337, 318, hex, 18, snow);
+        } else
+            g.label(309, 318, "点选颜色", 18, grey);
+        button(133, 382, 92, 54, "取消", Back);
+        button(233, 382, 92, 54, "预览", PreviewColor, deep);
+        button(333, 382, 92, 54, demo_ ? "试用" : "保存", ApplyColor, mint);
+        break;
+    }
+    case Screen::ColorPreview: {
+        const bool combined = face_ == matrixFace || face_ == retroFace;
+        drawDrive(g, s, face_, demo_ && !combined, rangeMode_, &animation_, now_, draftPalette_);
+        const int y = face_ == retroFace ? 296 : face_ == matrixFace ? 70 : 36;
+        g.rect(147, y - 16, 172, 32, 15, slab);
+        txt(y, demo_ && combined ? "演示 · 轻触返回" : "预览 · 轻触返回", snow, 18);
+        zone(0, 0, diameter, diameter, Back);
+    } break;
     case Screen::Styles: {
         auto &f = shelf().at(candidate_);
         auto accent = f.motion() ? rgb(f.spec().colors[0].color) : rgb(f.find(GearLayer)->color);
@@ -1037,8 +1232,13 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         foot("返回设置", Back);
     } break;
     case Screen::StylePreview:
-        energyArea_ = drawDrive(g, sample(0), candidate_, false, rangeMode_, &animation_, now_);
-        if (shelf().at(candidate_).motion()) {
+        energyArea_ = drawDrive(g, sample(0), candidate_, false, rangeMode_, &animation_, now_, palette(candidate_));
+        if (candidate_ == retroFace) {
+            g.rect(117, 282, 232, 28, 8, black);
+            txt(296, "模拟预览  ·  轻触返回", amber, 18);
+        } else if (candidate_ == matrixFace || candidate_ == speedFace) {
+            txt(83, "模拟预览  ·  轻触返回", amber, 18);
+        } else if (shelf().at(candidate_).motion()) {
             g.rect(122, 27, 222, 27, 8, black);
             txt(40, "模拟预览  ·  轻触返回", amber, 18);
         } else {
@@ -1049,6 +1249,14 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         break;
     case Screen::Motion:
     case Screen::Align: {
+        if (fixedFace(face_) && page_ == Screen::Motion) {
+            head("固定方向", displayName(face_));
+            txt(165, "自动回正与倾斜已关闭", grey, 24);
+            button(233, 236, 238, 58, "顺转 90°", Turn90, mint);
+            txt(302, "方向偏移  " + num(mount_.quarter * 90, "°"), grey, 24);
+            foot("返回设置", Back);
+            break;
+        }
         bool align = page_ == Screen::Align;
         bool valid = reading_.fresh(now_);
         bool parked = demo_ || (s.stage == Stage::Live && s.drive.gear == 'P');
@@ -1076,7 +1284,10 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
             button(233, 149, 294, 55, mount_.level ? "自动回正     开" : "自动回正     关", ToggleLevel,
                    mount_.level ? mint : slab);
             const auto &active = shelf().at(face_);
-            txt(207, active.motion() && active.spec().digitsOnly ? "数字重力" : "3D 倾斜", grey, 24);
+            if (face_ == matrixFace)
+                button(233, 205, 230, 40, matrixGravity_ ? "数字重力  >" : "整盘倾斜  >", ToggleMatrix, deep, 18);
+            else
+                txt(207, active.motion() && active.spec().digitsOnly ? "数字重力" : "3D 倾斜", grey, 24);
             const char *levels[] = {"关", "轻", "标准", "强"};
             for (int i = 0; i < 4; ++i)
                 button(104 + 86 * i, 257, 78, 54, levels[i], Swing + i, i == mount_.swing ? mint : slab);
@@ -1086,10 +1297,10 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         }
     } break;
     case Screen::Preview: {
-        energyArea_ = drawDrive(g, sample(0), face_, false, rangeMode_, &animation_, now_);
+        energyArea_ = drawDrive(g, sample(0), face_, false, rangeMode_, &animation_, now_, palette(face_));
         if (shelf().at(face_).motion())
             g.rect(122, 27, 222, 27, 8, black);
-        txt(shelf().at(face_).motion() ? 40 : 333, "模拟倾斜  ·  轻触退出", amber, 18);
+        txt(face_ == retroFace ? 296 : face_ == matrixFace ? 83 : shelf().at(face_).motion() ? 40 : 333, "模拟倾斜  ·  轻触退出", amber, 18);
         zone(0, 0, 466, 466, Back);
     } break;
     case Screen::Link:
@@ -1185,7 +1396,7 @@ bool Ui::render(uint16_t *buf, int stride, Pose pose, bool projectLevel) {
         button(293, 384, 108, 48, "保存", SaveSchedule, mint);
         break;
     }
-    if (lightUntil_ && page_ == Screen::Home && !showingClock()) {
+    if (lightUntil_ && page_ == Screen::Home && !showingClock() && !(face_ == speedFace && onDial())) {
         // Above the battery and gear. The bar remains legible at 10%.
         g.rect(166, 24, 134, 47, 20, slab);
         g.rect(194, 37, 11, 11, 5, amber);

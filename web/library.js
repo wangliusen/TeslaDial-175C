@@ -6,6 +6,7 @@ const packData = JSON.parse(
 const library = [],
   presetCount = packData.designs.length,
   faceKey = 'TeslaDial/library/2';
+let dialColors = {};
 function stepFace(direction) {
   switchFace((s.faceIndex + direction + library.length) % library.length);
 }
@@ -26,24 +27,55 @@ function miniPanel(index, i = 0) {
   return miniCanvas;
 }
 function putFace(f, target = -1) {
-  const packet = PreviewFace.compile(f, DialSDK);
+  // Store the editable Summer file as selected, but keep the speed palette
+  // underneath its fixed-color override so the on-dial reset also works.
+  const summer = f.id === packData.summer.id && f.format === DialSDK.format2;
+  const fixed = summer && f.colors.length === 1;
+  const packet = PreviewFace.compile(fixed ? {...f, colors: savedPalettes.get(f.id) || packData.summer.colors} : f, DialSDK);
   for (const renderer of [mini, wasm]) {
     new Uint8Array(renderer.memory.buffer, renderer.faceBuffer(), packet.length).set(packet);
     const slot = renderer.addFace(target);
     if (slot !== (target < 0 ? library.length : target))
       throw Error('表盘校验未通过，或自定义槽已满');
     target = slot;
+    const saved = dialColors[f.id];
+    if (f.id === retroId && Array.isArray(saved) && saved.length === 4 && saved.every(validInk)) {
+      renderer.setRetroColors(...saved);
+    } else {
+      // A single RGB value is the former linked inner scale and needle.
+      const color = summer ? (fixed ? parseInt(f.colors[0].color.slice(1), 16) : 0) : saved;
+      renderer.setColor(slot, validInk(color) ? color : 0);
+    }
   }
   if (library[target] && library[target].colors?.length > 1 && f.colors?.length > 1)
     savedPalettes.delete(f.id);
   library[target] = f;
   return target;
 }
+function saveDialColor(index, color) {
+  const f = library[index];
+  if (f.id === packData.summer.id) {
+    if (f.colors.length > 1) savedPalettes.set(f.id, f.colors);
+    f.colors = color ? [{speed: 0, color: '#' + color.toString(16).padStart(6, '0')}]
+                     : savedPalettes.get(f.id) || packData.summer.colors;
+    syncMotionEditor(f);
+  } else if (f.id === retroId) {
+    dialColors[f.id] = retroPalette();
+    mini.setRetroColors(...dialColors[f.id]);
+    syncRetroEditor();
+  } else {
+    dialColors[f.id] = color;
+  }
+  if (f.id !== retroId) mini.setColor(index, color);
+  storeLibrary();
+  refreshCovers();
+  if (memoryOnly) notify('浏览器未开放存储，配色仅本次有效');
+}
 function storeLibrary() {
   try {
     localStorage.setItem(
       faceKey,
-      JSON.stringify({ current: library[s.faceIndex].id, user: library.slice(presetCount) }),
+      JSON.stringify({ colors: dialColors, current: library[s.faceIndex].id, user: library.slice(presetCount) }),
     );
   } catch {
     memoryOnly = true;
@@ -54,6 +86,9 @@ function syncLibrary() {
   const newList = displayedFace < 0;
   displayedFace = s.faceIndex;
   const f = library[s.faceIndex];
+  $('retroColorsTab').hidden = f.id !== retroId;
+  if (f.id === retroId) syncRetroEditor();
+  else if (activeTab === 'retroColors') tab('car');
   syncMotionEditor(f);
   $('styleName').textContent = f.title || f.name;
   $('library').title = '切换表盘 · ' + f.name;
@@ -124,6 +159,10 @@ function downloadSource(content, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 function setupLibrary() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(faceKey) || 'null')?.colors;
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) dialColors = saved;
+  } catch { /* session-only storage */ }
   for (const face of packData.designs) putFace(face);
   s.faceIndex = 0;
   try {
@@ -151,8 +190,11 @@ function setupLibrary() {
   }
   if (packData.summerStart && library.length === presetCount && !startDrive && !startReel) {
     s.faceIndex = putFace(packData.summer);
+    if (packData.retroStart) s.faceIndex = library.findIndex(f => f.id === 'studio.retro');
+    else if (packData.matrixStart) s.faceIndex = library.findIndex(f => f.id === 'studio.matrix');
   }
   setupMotionEditor();
+  setupRetroEditor();
   if (startReel || startDrive) s.faceIndex = 0;
   const dialog = $('collection');
   $('facePrev').onclick = () => stepFace(-1);
@@ -237,4 +279,110 @@ function setupMotionEditor() {
   }
   $('saveMotion').onclick = () => $('exportFace').click();
 
+}
+
+// Stored in the same order as the four color channels on the WASM bridge.
+// Zero means the original ink for that part, including the linked-color reset.
+const retroId = 'studio.retro';
+const retroLabels = ['外圈 KM/H', '内圈 MPH · 挡位', '指针 · 轴心', '机械字轮'];
+const retroOriginal = [0xfffcee, 0x00dcff, 0x00dcff, 0xfffcee];
+const retroThemes = [
+  ['经典', [0, 0, 0, 0]],
+  ['琥珀', [0xffe5b1, 0xff9f32, 0xff5329, 0xffcc70]],
+  ['青瓷', [0xd5ffeb, 0x42d7ab, 0xc4ff61, 0x8fffd6]],
+  ['霓虹', [0xe4d5ff, 0xa782ff, 0xff4e9d, 0x61e8ff]],
+];
+const validInk = v => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
+const retroPalette = () => retroLabels.map((_, i) => wasm.retroColor(i));
+const displayInk = (v, i) => '#' + (v || retroOriginal[i]).toString(16).padStart(6, '0');
+function syncRetroEditor() {
+  const colors = retroPalette().map(displayInk);
+  all('#retroThemes button').forEach((button, i) => {
+    const preset = retroThemes[i][1].map(displayInk);
+    button.setAttribute('aria-pressed', colors.every((c, j) => c === preset[j]));
+  });
+  all('#retroParts .row').forEach((row, i) => {
+    const [swatch, hex] = row.querySelectorAll('input');
+    if (swatch.value !== colors[i]) swatch.value = colors[i];
+    if (document.activeElement !== hex) hex.value = colors[i].toUpperCase();
+  });
+}
+function updateRetroAvailability() {
+  const controls = $('retroControls');
+  const disabled = !!s.demo || s.page !== 6 || s.stage !== 5;
+  if (controls.disabled !== disabled) controls.disabled = disabled;
+  const hint = s.demo ? '演示中可长按盘面试色，退出演示后恢复。'
+    : s.page === 34 || s.page === 35 ? '正在盘面调色，保存或取消后可继续编辑。'
+    : disabled ? '回到行车表盘即可预览配色。'
+    : memoryOnly ? '浏览器未开放存储，配色仅本次有效。'
+    : '点击色块或输入色值，修改会自动保存在本浏览器。';
+  if ($('retroHint').textContent !== hint) $('retroHint').textContent = hint;
+}
+function setupRetroEditor() {
+  let timer;
+  function apply(palette) {
+    if (library[s.faceIndex].id !== retroId || $('retroControls').disabled) return;
+    wasm.setRetroColors(...palette);
+    mini.setRetroColors(...palette);
+    dialColors[retroId] = palette;
+    storeLibrary();
+    syncRetroEditor();
+    render(11);
+    // Don't repeatedly redraw the entire scenario strip during a color drag.
+    clearTimeout(timer);
+    timer = setTimeout(refreshCovers, 140);
+  }
+  $('retroReset').onclick = () => apply(retroThemes[0][1]);
+  for (const [name, palette] of retroThemes) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const stripe = document.createElement('span');
+    stripe.setAttribute('aria-hidden', 'true');
+    for (const color of palette.map(displayInk)) {
+      const ink = document.createElement('i');
+      ink.style.background = color;
+      stripe.append(ink);
+    }
+    button.append(stripe, name);
+    button.onclick = () => apply(palette);
+    $('retroThemes').append(button);
+  }
+  retroLabels.forEach((label, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const title = document.createElement('label');
+    title.className = 'label';
+    title.textContent = label;
+    const swatch = document.createElement('input');
+    swatch.type = 'color';
+    title.htmlFor = swatch.id = 'retroInk' + i;
+    const hex = document.createElement('input');
+    hex.type = 'text';
+    hex.setAttribute('aria-label', label + ' 色值');
+    hex.maxLength = 7;
+    hex.spellcheck = false;
+    hex.autocomplete = 'off';
+    function edit(value) {
+      if (!/^#?[0-9a-f]{6}$/i.test(value)) return false;
+      const ink = parseInt(value.replace('#', ''), 16);
+      if (!(ink & 0xf8fcf8)) return false; // would disappear on the RGB565 display
+      const next = retroPalette();
+      if (ink !== (next[i] || retroOriginal[i])) {
+        next[i] = ink;
+        apply(next);
+      }
+      return true;
+    }
+    swatch.oninput = () => edit(swatch.value);
+    hex.oninput = () => edit(hex.value);
+    hex.onfocus = () => hex.select();
+    hex.onkeydown = e => { if (e.key === 'Enter') hex.blur(); };
+    function finish(e) {
+      if (!edit(e.target.value)) notify('请输入可在黑底上显示的六位色值');
+      syncRetroEditor();
+    }
+    hex.onblur = swatch.onchange = finish;
+    row.append(title, swatch, hex);
+    $('retroParts').append(row);
+  });
 }

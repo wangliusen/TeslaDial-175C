@@ -115,13 +115,28 @@ int main() {
     assert(input.preview(out) && !out.lift);
     assert(input.release(out) && out.slide == LightSlide::Cancel);
     input.press(200, 200, 0);
-    input.press(200, 200, 1500);
-    assert(input.release(out) && !out.swipe);
+    input.press(200, 200, 699);
+    assert(!input.preview(out));
+    input.press(203, 201, 700);
+    assert(input.preview(out) && out.held && !out.swipe);
+    input.press(203, 400, 830);
+    assert(!input.preview(out) && !input.release(out));
+    input.press(100, 200, 900);
+    input.press(175, 200, 1700);
+    assert(!input.preview(out) && input.release(out) && out.swipe == -1 && !out.held);
+    input.show({{}, Screen::Colors, haloFace, true}, {});
+    input.press(160, 180, 1800);
+    assert(input.preview(out) && out.point.x == 160);
+    input.press(300, 207, 2100);
+    assert(input.preview(out) && out.point.x == 300 && !out.held);
+    input.press(333, 382, 2800);
+    assert(!input.preview(out) && !input.release(out));
+    input.show(home, {});
     for (auto end : {Point{250, 200}, Point{320, 265}, Point{200, 239}, Point{280, 300}}) {
         input.press(200, 200);
         input.press(end.x, end.y);
         assert(!input.release(out));
     }
-    std::puts("PASS bidirectional swipes, rotation, missing reports, no long press, short and vertical drags");
+    std::puts("PASS bidirectional swipes, rotation, missing reports, long press, color drag, short and vertical drags");
     std::puts("PASS single taps, installation angles, transfer gating, drag, page changes and read failures");
 }

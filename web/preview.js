@@ -2,13 +2,15 @@
 const PreviewFace = (() => {
   const isHalo = (face) => face?.format === 'tesladial/halo-1';
   function compile(face, sdk) {
-    if (!isHalo(face)) return sdk.compile(face);
+    const matrix = face?.format === 'tesladial/matrix-1';
+    const retro = face?.format === 'tesladial/retro-1';
+    if (!matrix && !retro && !isHalo(face)) return sdk.compile(face);
     if ('layers' in face) throw Error('网页专用模板不支持 layers');
     const meta = { ...face };
     const { hueOffset, accent } = face;
-    if (!Number.isInteger(hueOffset) || hueOffset < 0 || hueOffset > 359)
+    if (isHalo(face) && (!Number.isInteger(hueOffset) || hueOffset < 0 || hueOffset > 359))
       throw Error('hueOffset 必须是 0 到 359 的整数');
-    if (typeof accent !== 'string' || !/^#[0-9a-f]{6}$/i.test(accent))
+    if (isHalo(face) && (typeof accent !== 'string' || !/^#[0-9a-f]{6}$/i.test(accent)))
       throw Error('accent 需要六位十六进制颜色');
     delete meta.hueOffset;
     delete meta.accent;
@@ -18,7 +20,7 @@ const PreviewFace = (() => {
       ...meta,
       format: sdk.format,
       layers: [
-        { type: 'gear', x: 233, y: 61, style: 'pill', color: '#52EFA8' },
+        { type: 'gear', x: 233, y: 61, style: 'pill', color: retro ? '#00DCFF' : matrix ? '#BEFF42' : '#52EFA8' },
         { type: 'speed', x: 233, y: 200, size: 112, triple: 112, color: '#FFFFFF' },
         { type: 'energy', x: 233, y: 381, size: 52, color: '#F5F8FA' },
       ],
@@ -41,6 +43,7 @@ const PreviewFace = (() => {
       v.tiltY,
       face.hueOffset,
       parseInt(face.accent.slice(1), 16),
+      v.fixedColor || 0,
     );
   }
   function instantiate(module) {
@@ -62,6 +65,7 @@ const PreviewFace = (() => {
       lookX,
       lookY,
       depthBoost,
+      fixedColor,
     ) {
       const face = library[index];
       if (!isHalo(face)) return 0;
@@ -80,8 +84,9 @@ const PreviewFace = (() => {
         lookX,
         lookY,
         depthBoost,
+        fixedColor,
       };
-      if (useA3D && !shot) {
+      if ((useA3D || fixedColor) && !shot) {
         const hit = PreviewFace.a3d(instance, ptr, face, view);
         if (hit) return hit;
         if (instance === wasm) {

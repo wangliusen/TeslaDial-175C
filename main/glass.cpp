@@ -52,6 +52,9 @@ void Glass::set(Pose p) {
     s_ = int(std::lround(sn * one));
     dx_ = int(std::lround(center * (one - c_ - s_)));
     dy_ = int(std::lround(center * (one + s_ - c_)));
+    haloView_ = p.haloPlane && p.tilted();
+    if (haloView_)
+        halo_.set(p.tiltX, p.tiltY);
     if (!p.tilted()) {
         lens_ = {};
         return;
@@ -77,6 +80,10 @@ Point Glass::project(int x, int y) const {
     const float u = x - center, v = y - center;
     auto rounded = [](float x) { return int(std::lround(x + center)); };
     const auto &l = lens_;
+    if (haloView_) {
+        const auto q = halo_.project(u, v);
+        return {rounded((q.x * c_ - q.y * s_) / one), rounded((q.x * s_ + q.y * c_) / one)};
+    }
     if (!l.sine)
         return {rounded((u * c_ - v * s_) / one), rounded((u * s_ + v * c_) / one)};
     const float along = l.nx * u + l.ny * v, across = l.nx * v - l.ny * u;
@@ -88,6 +95,10 @@ Point Glass::project(int x, int y) const {
 Point Glass::inverseFixed(int x, int y) const {
     const auto &l = lens_;
     float a = x - center, b = y - center;
+    if (haloView_) {
+        const auto p = halo_.inverse((a * c_ + b * s_) / one, (b * c_ - a * s_) / one);
+        return {int((center + p.x) * one), int((center + p.y) * one)};
+    }
     const float U = l.hx * a + l.hy * b, V = l.hx * b - l.hy * a;
     // Ray-plane intersection. A single inverse divide per mesh vertex.
     const float w = one / (l.shortScale + U * l.sine / focal);
@@ -192,6 +203,13 @@ panel::Damage Glass::rotateDamage(const uint16_t *src, uint16_t *dst, int stride
                 output.mark(y, x0, x1);
         }
     }
+    rotateWindows(src, dst, stride, pose, output);
+    return output;
+}
+void Glass::rotateWindows(const uint16_t *src, uint16_t *dst, int stride, Pose pose,
+                          const panel::Damage &output) {
+    set(pose);
+    constexpr int step = panel::rows;
     auto draw = [&](unsigned half) {
         for (int top = half * step; top < diameter; top += 2 * step) {
             output.windows(top, [&](int l, int end) {
@@ -210,7 +228,253 @@ panel::Damage Glass::rotateDamage(const uint16_t *src, uint16_t *dst, int stride
     draw(0);
     draw(1);
 #endif
-    return output;
+}
+// Keep the middle of the readout current on every transfer. The two outer
+// regions share the remaining bus bandwidth. A change of reading, a large
+// step or the end of a turn always replaces both regions together.
+panel::Damage Glass::scan(const uint16_t *src, uint16_t *dst, int stride, Pose pose, int field) {
+    set(pose);
+    panel::Damage windows{};
+    constexpr int step = panel::rows;
+    for (int y = 0; y < diameter; y += step) {
+        if (!field || ((field == 1) == (y < 228))) {
+            int x = panel::crop.x[y];
+            windows.mark(y, x, diameter - x);
+        } else if (y >= 156 && y < 300) {
+            windows.mark(y, 144, 320);
+        }
+    }
+    if (pose.haloPlane && !pose.level && !pose.tilted())
+        windows.copyTo(src, dst, stride);
+    else
+        sampleWindows(src, dst, stride, windows, false);
+    return windows;
+}
+
+// Publish the previous and current needle footprints and the whole speed
+// readout on every transfer. Cycle the remaining strips without restarting
+// the cycle when speed or the perspective mode changes.
+panel::Damage Glass::haloScan(const uint16_t *src, uint16_t *dst, int stride, Pose pose, int speed, bool whole,
+                              bool changing) {
+    set(pose);
+    panel::Damage live{};
+    markQuad(live, {164, 183}, {301, 183}, {301, 298}, {164, 298});
+    if (speed >= 0) {
+        const float a = (-121.f + 242.f * std::min(speed, 240) / 240.f) * rad;
+        const float dx = std::sin(a), dy = -std::cos(a);
+        auto end = [&](int u, int v) {
+            return Point{int(std::lround(center + u * dx - v * dy)),
+                         int(std::lround(center + u * dy + v * dx))};
+        };
+        markQuad(live, end(80, -5), end(80, 5), end(227, 5), end(227, -5));
+    }
+    auto windows = live;
+    windows.join(haloLive_);
+    haloLive_ = live;
+    // A third of the scale leaves time for tilt interpolation and avoids a
+    // long transfer at the reversal. On an isolated speed update reserve
+    // half that time for rebuilding the lit arc and antialiased digits.
+    const int groups = whole ? 6 : (changing && !haloChanging_ ? 1 : 2);
+    haloChanging_ = changing;
+    for (int y = 0; y < diameter; y += panel::rows) {
+        const int band = (y / (2 * panel::rows)) % 6;
+        if ((band + 6 - haloCursor_) % 6 < groups) {
+            const int x = panel::crop.x[y];
+            windows.mark(y, x, diameter - x);
+        }
+    }
+    haloCursor_ = (haloCursor_ + groups) % 6;
+    if (!pose.level && !pose.tilted())
+        windows.copyTo(src, dst, stride);
+    else
+        sampleWindows(src, dst, stride, windows, false);
+    return windows;
+}
+
+// A homography maps the needle and each drum to convex quadrilaterals.
+// Intersect their edges with each DMA strip. Pad for subpixel filtering
+// and the rounding of projected corners. Only then quantize to 16 px.
+void Glass::markQuad(panel::Damage &out, Point a, Point b, Point c, Point d) const {
+    const Point q[] = {project(a.x, a.y), project(b.x, b.y), project(c.x, c.y), project(d.x, d.y)};
+    constexpr int pad = 3;
+    for (int y = 0; y < diameter; y += panel::rows) {
+        int left = diameter, right = 0;
+        const int top = y - pad, bottom = y + panel::rows + pad;
+        for (int i = 0; i < 4; ++i) {
+            auto p = q[i], r = q[(i + 1) % 4];
+            if (p.y > r.y)
+                std::swap(p, r);
+            if (p.y > bottom || r.y < top)
+                continue;
+            int l = p.x, h = r.x;
+            if (p.y < top)
+                l += (top - p.y) * (r.x - p.x) / (r.y - p.y);
+            if (r.y > bottom)
+                h -= (r.y - bottom) * (r.x - p.x) / (r.y - p.y);
+            left = std::min(left, std::min(l, h) - pad);
+            right = std::max(right, std::max(l, h) + pad + 1);
+        }
+        if (left < right)
+            out.mark(y, std::max(left, 0), std::min(right, diameter));
+    }
+}
+panel::Damage Glass::instruments(const uint16_t *src, uint16_t *dst, int stride, Pose pose,
+                                 const panel::Damage &damage, const panel::Instruments &parts, bool full,
+                                 bool moving, int field) {
+    set(pose);
+    const bool flat = !pose.level && !pose.tilted();
+    panel::Damage windows{};
+    if (moving || full || parts.moved) {
+        panel::Damage live{};
+        if (parts.valid) {
+            const float dx = std::sin(parts.angle), dy = -std::cos(parts.angle);
+            auto vertex = [&](int u, int v) {
+                return Point{int(std::lround(center + u * dx - v * dy)),
+                             int(std::lround(center + u * dy + v * dx))};
+            };
+            markQuad(live, vertex(-69, -25), vertex(-69, 25), vertex(228, 17), vertex(228, -17));
+        }
+        if (moving) {
+            // Include the old window on the next frame too, even when all
+            // three digits roll at once and cross an LCD strip boundary.
+            const int l = parts.x, r = l + 2 * parts.step + parts.width;
+            const int t = parts.y, b = t + parts.height;
+            markQuad(live, {l, t}, {r, t}, {r, b}, {l, b});
+        }
+        windows.join(lastInstruments_);
+        lastInstruments_ = live;
+        windows.join(live);
+    }
+    if (!full && flat && !moving) {
+        windows = damage;
+    } else if (!full && !moving) {
+        for (int i = 0; i < 3; ++i) {
+            if (!(parts.wheels & (1u << i)))
+                continue;
+            int l = parts.x + i * parts.step, r = l + parts.width, t = parts.y, b = t + parts.height;
+            markQuad(windows, {l, t}, {r, t}, {r, b}, {l, b});
+        }
+    }
+    if (moving || full) {
+        for (int y = 0; y < diameter; y += panel::rows) {
+            if (!full && (y / (panel::rows * 4)) % 3 != field)
+                continue;
+            int x = panel::crop.x[y];
+            windows.mark(y, x, diameter - x);
+        }
+    }
+    if (flat)
+        windows.copyTo(src, dst, stride);
+    else if (!moving && !pose.tilted())
+        rotateWindows(src, dst, stride, pose, windows);
+    else
+        sampleWindows(src, dst, stride, windows, !moving);
+    return windows;
+}
+
+void Glass::sampleWindows(const uint16_t *src, uint16_t *dst, int stride, const panel::Damage &windows,
+                          bool smooth) {
+    constexpr int step = panel::rows;
+    auto draw = [&](unsigned half) {
+        for (int top = half * step; top < diameter; top += 2 * step) {
+            windows.windows(top, [&](int l, int end) {
+                // During motion interpolate a screen-aligned mesh down each
+                // strip. At rest evaluate every scanline for bilinear output.
+                const int shift = haloView_            ? (lens_.sine < .3f ? 5 : 4)
+                                  : lens_.sine < .085f ? 6
+                                  : lens_.sine < .18f  ? 5
+                                                       : 4;
+                const int span = 1 << shift;
+                struct Edge {
+                    Point uv, delta;
+                };
+                Edge grid[(diameter + 15) / 16 + 1];
+                const bool mesh = lens_.sine && !smooth;
+                if (mesh) {
+                    for (int i = l >> shift; i <= (end + span - 1) >> shift; ++i) {
+                        const Point a = inverseFixed(i * span, top);
+                        const Point b = inverseFixed(i * span, top + step);
+                        grid[i] = {a, {(b.x - a.x) / step, (b.y - a.y) / step}};
+                    }
+                }
+                for (int y = top; y < std::min(diameter, top + step); ++y) {
+                    auto row = dst + y * stride;
+                    int u = dx_ + l * c_ + y * s_, v = dy_ - l * s_ + y * c_;
+                    if (!lens_.sine) {
+                        // An affine row intersects the texture in one interval.
+                        // Clip its endpoints once, then use a branch-free loop.
+                        int x = l, last = end;
+                        u += one / 2;
+                        v += one / 2;
+                        auto inside = [](int a, int b) {
+                            return unsigned(a) < diameter * one && unsigned(b) < diameter * one;
+                        };
+                        while (x < last && !inside(u, v)) {
+                            row[x++] = black;
+                            u += c_;
+                            v -= s_;
+                        }
+                        while (last > x && !inside(u + (last - 1 - x) * c_, v - (last - 1 - x) * s_))
+                            row[--last] = black;
+                        const int du = c_, dv = -s_;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 4
+#endif
+                        for (; x < last; ++x, u += du, v += dv)
+                            row[x] = src[(v >> 16) * stride + (u >> 16)];
+                        continue;
+                    }
+                    // Anchor chords to the screen, never the window edge.
+                    // A pixel shared by two fields must sample the same texel.
+                    auto vertex = [&](int x) {
+                        if (!mesh)
+                            return inverseFixed(x, y);
+                        auto &e = grid[x >> shift];
+                        const Point uv = e.uv;
+                        e.uv.x += e.delta.x;
+                        e.uv.y += e.delta.y;
+                        return uv;
+                    };
+                    int base = l & -span;
+                    auto start = vertex(base);
+                    for (int x = l; x < end; base += span) {
+                        int next = std::min(base + span, end);
+                        const Point stop = vertex(base + span);
+                        const int du = (stop.x - start.x) >> shift, dv = (stop.y - start.y) >> shift;
+                        int a = start.x + one / 2 + (x - base) * du;
+                        int b = start.y + one / 2 + (x - base) * dv;
+                        start = stop;
+                        if (smooth || (haloView_ && y >= 184 && y < 256 && x < 300 && next > 166)) {
+                            for (; x < next; ++x, a += du, b += dv)
+                                row[x] = sample(src, stride, a - one / 2, b - one / 2);
+                            continue;
+                        }
+                        int steps = next - x - 1;
+                        if (unsigned(a) < diameter * one && unsigned(b) < diameter * one &&
+                            unsigned(a + steps * du) < diameter * one &&
+                            unsigned(b + steps * dv) < diameter * one) {
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 4
+#endif
+                            for (; x < next; ++x, a += du, b += dv)
+                                row[x] = src[(b >> 16) * stride + (a >> 16)];
+                        } else {
+                            for (; x < next; ++x, a += du, b += dv)
+                                row[x] = unsigned(a) < diameter * one && unsigned(b) < diameter * one
+                                             ? src[(b >> 16) * stride + (a >> 16)]
+                                             : black;
+                        }
+                    }
+                }
+            });
+        }
+    };
+#ifdef ESP_PLATFORM
+    HaloWorker::dispatch([](void *p, unsigned half) { (*static_cast<decltype(draw) *>(p))(half); }, &draw);
+#else
+    draw(0);
+    draw(1);
+#endif
 }
 void Glass::draw(const uint16_t *src, uint16_t *dst, int stride, Pose pose) {
     set(pose);

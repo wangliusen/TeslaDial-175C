@@ -2,10 +2,12 @@
 #include <cstdint>
 
 namespace dial {
+enum class SideKey : uint8_t { None, Power, Next, Hud };
+
 // BOOT is active-low. Require a stable idle level after boot and generate
 // just one event on release, even if the button was held for many frames.
 class BootButton {
-    int64_t changed_ = 0;
+    int64_t changed_ = 0, pendingUntil_ = 0;
     bool raw_ = true, stable_ = true, armed_ = false;
 
   public:
@@ -22,6 +24,26 @@ class BootButton {
         bool fire = armed_;
         armed_ = true;
         return fire;
+    }
+
+    // Disambiguate on the display task's ordinary poll, including when a
+    // stationary dial submits no frames. Never publish a provisional Next.
+    static constexpr int doubleClickMs = 320;
+    SideKey click(bool down, int64_t now) {
+        if (sample(down, now)) {
+            if (pendingUntil_) {
+                pendingUntil_ = 0;
+                return SideKey::Hud;
+            }
+            pendingUntil_ = now + doubleClickMs;
+        }
+        // A second down edge within the window gets its full debounce
+        // and release time. A glitch can extend the wait only until lift.
+        if (pendingUntil_ && now >= pendingUntil_ && !stable_ && !(raw_ && changed_ < pendingUntil_)) {
+            pendingUntil_ = 0;
+            return SideKey::Next;
+        }
+        return SideKey::None;
     }
 };
 

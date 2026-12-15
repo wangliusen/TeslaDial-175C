@@ -14,12 +14,18 @@ const args = process.argv.slice(2);
 if (args.length && args[0] !== '--check') {
   for (const file of args) read(file);
 } else {
-  // The simulator and the target share the same two descriptors and slot order.
+  // The simulator and the target share the same four render descriptors.
   const src = path.join(root, 'web/designs');
   const packs = fs.readdirSync(src).filter((n) => n.endsWith('.dial.json')).sort()
     .map((n) => read(path.join(src, n)));
-  if (packs.length !== 2 || packs[0].f.id !== 'studio.halo' || packs[1].f.id !== 'studio.jade')
+  if (packs.length !== 4 || packs[0].f.id !== 'studio.halo' || packs[1].f.id !== 'studio.jade')
     throw Error('Expected Halo and Jade in slots 0 and 1.');
+  const retro = packs.pop();
+  if (retro.f.id !== 'studio.retro' || retro.f.format !== 'tesladial/retro-1')
+    throw Error('Expected Retro as the last preset.');
+  const matrix = packs.pop();
+  if (matrix.f.id !== 'studio.matrix' || matrix.f.format !== 'tesladial/matrix-1')
+    throw Error('Expected Matrix before Retro.');
   const halo = packs[0].f;
   if (halo.format !== 'tesladial/halo-1' || packs[1].f.format !== sdk.format)
     throw Error('Invalid renderer for device preset.');
@@ -36,6 +42,13 @@ if (args.length && args[0] !== '--check') {
   // has a separate ID so that sending a user variant cannot replace it.
   const summer = read(path.join(root,'faces/examples/Summer.dial.json')).f;
   packs.push({packet:sdk.compile({...summer, id:'factory.summer', name:'Summer R'+summer.revision})});
+  packs.push(matrix, retro);
+  // Registration metadata only. Like Retro, the device uses a native renderer.
+  // Keep the v1 compatibility layers out of the actual LCD path.
+  packs.push({ packet: sdk.compile({
+    format: sdk.format, id: 'factory.speed', name: 'Speed Test', revision: 2,
+    layers: packs[1].f.layers.filter(({ type }) => ['speed', 'gear', 'energy'].includes(type)),
+  }) });
   const rows = packs.map(({ packet }) => '    {' + Array.from(packet).join(',') + '},').join('\n');
   save(
     'main/catalog.inc',

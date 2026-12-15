@@ -8,6 +8,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--zig", default="zig")
 parser.add_argument("--summer", action="store_true", help="start a new local library with Summer v2")
 start = parser.add_mutually_exclusive_group()
+start.add_argument("--retro", action="store_true", help="open the classic km/h and mph dial")
+start.add_argument("--matrix", action="store_true", help="start a new local library on Matrix")
 start.add_argument("--reel", action="store_true", help="open on the Halo camera sequence")
 start.add_argument("--drive", action="store_true", help="open Halo in the G-driven driving simulation")
 start.add_argument("--a3d", action="store_true", help="open the A3D driving comparison")
@@ -15,7 +17,7 @@ parser.add_argument("--wasm", type=Path, help="reuse an already compiled bridge"
 parser.add_argument("--output", type=Path, default=root.parent/"outputs"/"TeslaDial-175C-表盘设计.html")
 args = parser.parse_args()
 zig = Path(shutil.which(args.zig) or args.zig).resolve()
-designs = [here/"designs"/name for name in ("00-halo.dial.json", "01-jade.dial.json")]
+designs = [here/"designs"/name for name in ("00-halo.dial.json", "01-jade.dial.json", "02-matrix.dial.json", "03-retro.dial.json")]
 def compile_bridge():
     if args.wasm:
         return args.wasm.read_bytes()
@@ -40,7 +42,8 @@ if shutil.which("node"):
         const {compile} = require('./web/preview.js');
         for(const file of process.argv.slice(1)) compile(require(file),sdk);
         """, *designs],cwd=root,check=True)
-bundle={"summer":json.loads((repo/"examples/Summer.dial.json").read_text()),"summerStart":args.summer,
+bundle={"summer":json.loads((repo/"examples/Summer.dial.json").read_text()),"summerStart":args.summer or args.matrix or args.retro,
+        "matrixStart":args.matrix, "retroStart":args.retro,
         "designs":[json.loads(f.read_text()) for f in designs]}
 # Embed author files as data only, never executable JS.
 encoded=base64.b64encode(json.dumps(bundle,ensure_ascii=False).encode("utf8")).decode("ascii")

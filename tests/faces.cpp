@@ -1,4 +1,5 @@
 #include "face_device.hpp"
+#include "face_color.hpp"
 #include "nvs.h"
 #include "face_fixture.hpp"
 #include <vector>
@@ -48,6 +49,7 @@ int main(int argc, char **argv) {
         auto r = u.touch(x, y, now, swipe);
         assert(r.op == Op::None);
         saveFaceChoice(u, was, demo);
+        if (u.savingColor()) saveFaceColor(u);
         draw();
     };
     auto styles = [&] {
@@ -100,6 +102,26 @@ int main(int argc, char **argv) {
     assert(u.screen() == Screen::Home && shelf().size() == builtins);
     s.drive.gear = 'P';
     draw();
+    // Enter through the same picker as the device. Check the label glyphs,
+    // persistence by ID and the absence of a color editor or legacy ink key.
+    styles();
+    for (int i = jadeFace; i < speedFace; ++i)
+        tap(394, 173);
+    tap(150, 257);
+    assert(u.screen() == Screen::StylePreview && !u.energyAt(233, 374));
+    tap(233, 233);
+    tap(316, 257);
+    assert(u.onDial() && u.face() == speedFace && std::string(dbMock.at("active").c_str()) == "factory.speed");
+    const auto savedSpeed = dbMock;
+    boot();
+    assert(u.face() == speedFace && !u.wantsImu() && dbMock == savedSpeed);
+    tap(233, 233);
+    tap(316, 298);
+    tap(233, 183);
+    assert(u.screen() == Screen::Settings && dbMock == savedSpeed);
+    tap(157, 276);
+    assert(u.screen() == Screen::Motion && !u.wantsImu());
+    std::cout << "PASS speed test picker, preview, restart, fixed direction and no palette writes\n";
     restore("tide", 0);
     assert(shelf().size() == builtins + 1 && shelf().at(builtins).valid());
     for (auto offset : {48, 64, 68, 80, 112, 120, 124, 128, 248})
@@ -195,6 +217,17 @@ int main(int argc, char **argv) {
         restore("custom" + std::to_string(i), i + 1);
         assert(shelf().size() == builtins + 2 + i);
     }
+    // v0.8.13 stored user colors by their old absolute indices 3..6.
+    for (int i = 0; i < 4; ++i) {
+        std::string record(shelf().at(builtins + i).id);
+        record.resize(24);
+        record.append(reinterpret_cast<const char *>(&picker::presets[i]), 4);
+        dbMock["ink" + std::to_string(3+i)] = record;
+    }
+    boot();
+    assert(!u.color(matrixFace) && !u.color(retroFace));
+    for (int i = 0; i < 4; ++i)
+        assert(u.color(builtins + i) == picker::presets[i]);
     const int selected = u.face();
     for (int i = 1; i <= shelf().size(); ++i) {
         tap(233, 233, 1);
@@ -236,7 +269,8 @@ int main(int argc, char **argv) {
     tap(233, 233);
     tap(150, 298);
     assert(!u.demo() && u.face() == selected && dbMock == saved);
-    std::cout << "PASS swipe through all seven faces, menu demo, persistent choice and temporary selection restore\n";
+    std::cout
+        << "PASS swipe through all ten faces, menu demo, persistent choice and temporary selection restore\n";
     assert(parse(fixture("custom3")) == FaceReader::Complete);
     assert(shelf().target(reader.candidate, 1) == -1 && shelf().target(reader.candidate, builtins) == builtins);
     assert(shelf().set(builtins, reader.candidate) && shelf().lookup("studio.tide") == -1);
@@ -260,12 +294,200 @@ int main(int argc, char **argv) {
                 scene.battery.soc = 44;
                 Paint changed(buffer.data(), diameter);
                 auto hit = drawDrive(changed, scene, i);
-                assert(hit.halfWidth > 0 && buffer != original);
+                if (i == speedFace)
+                    assert(!hit.halfWidth && buffer == original);
+                else
+                    assert(hit.halfWidth > 0 && buffer != original);
                 Paint swapped(buffer.data(), diameter);
                 drawDrive(swapped, scene, i, false, true);
-                assert(buffer != original);
+                assert((buffer == original) == (i == speedFace));
             }
         }
+    // The arc and readout follow speed. The bars track SOC even in range mode.
+    dbMock.clear();
+    s = sample(0);
+    s.known = true;
+    boot();
+    u.selectFace(matrixFace);
+    draw();
+    assert(u.matrixGravity() && u.digitsOnly());
+    u.setMatrixGravity(false);
+    saveMatrixGravity(u);
+    boot();
+    u.selectFace(matrixFace);
+    assert(!u.matrixGravity() && !u.digitsOnly());
+    u.setMatrixGravity(true);
+    saveMatrixGravity(u);
+    boot();
+    u.selectFace(matrixFace);
+    draw();
+    assert(u.matrixGravity() && u.digitsOnly());
+    auto matrixPercent = buffer;
+    tap(88, 223);
+    assert(u.rangeMode() && buffer != matrixPercent);
+    tap(174, 318);
+    assert(!u.rangeMode() && buffer == matrixPercent);
+    assert(u.energyAt(164, 318) && !u.energyAt(250, 318));
+    std::vector<uint16_t> gearOnly(diameter * diameter);
+    Paint(gearOnly.data(), diameter).label(350, 318, "D", 30, rgb(0xbeff42));
+    for (int y = 300; y < 337; ++y)
+        for (int x = 218; x < 389; ++x)
+            assert(buffer[y * diameter + x] == gearOnly[y * diameter + x]);
+    for (int y = 365; y < 420; ++y)
+        for (int x = 207; x < 259; ++x)
+            assert(buffer[y * diameter + x] == black);
+    s.drive.speed = 180;
+    draw();
+    assert(buffer != matrixPercent);
+    s.drive.speed = missing;
+    s.battery.soc = missing;
+    draw();
+    auto absent = buffer;
+    s.drive.speed = 0;
+    draw();
+    assert(absent != buffer);
+    absent = buffer;
+    s.battery.soc = 0;
+    draw();
+    assert(absent != buffer);
+    std::cout << "PASS matrix SOC and range hit areas, speed, unknown and zero readings\n";
+    // A long hold opens only the displayed face. Live gear/speed keep updating.
+    dbMock.clear();
+    s = sample(0);
+    s.known = true;
+    boot();
+    u.selectFace(summerFace);
+    draw();
+    tap(233, 233);
+    assert(u.screen() == Screen::Home);
+    for (char gear : {'P', 'R', 'N', 'D'}) {
+        s.drive.gear = gear;
+        s.drive.speed = gear == 'D' ? 99 : 0;
+        draw();
+        u.customize(now);
+        draw();
+        assert(u.screen() == Screen::Colors);
+        tap(113, 259);
+        assert(u.draftColor() == picker::presets[1]);
+        auto first = buffer;
+        if (gear == 'D') {
+            s.drive.speed = 100;
+            draw();
+            assert(first != buffer);
+        }
+        tap(233, 382);
+        assert(u.screen() == Screen::ColorPreview);
+        tap(233, 100);
+        tap(133, 382);
+        assert(u.screen() == Screen::Home && !u.color(summerFace) && dbMock.empty());
+    }
+    for (int i = 0; i < builtins; ++i) {
+        u.selectFace(i);
+        draw();
+        u.customize(now);
+        draw();
+        if (i == speedFace) {
+            assert(u.screen() == Screen::Home && !u.color(i) && !u.savingColor());
+            continue;
+        }
+        tap(65 + 48 * i, 259);
+        tap(333, 382);
+        assert(u.screen() == Screen::Home && u.color(i) == picker::presets[i]);
+    }
+    boot();
+    for (int i = 0; i < builtins; ++i) {
+        if (i == speedFace) {
+            assert(!u.color(i));
+            continue;
+        }
+        assert(u.color(i) == picker::presets[i]);
+        u.selectFace(i);
+        draw();
+        auto customized = buffer;
+        Paint plain(buffer.data(), diameter);
+        drawDrive(plain, s, i, false, false, nullptr, now);
+        assert(customized != buffer);
+    }
+    assert(dbMock.count("ink7") == 1 && dbMock.count("ink8") == 1);
+    // Legacy Retro blobs stored only the linked inner/needle color.
+    assert(dbMock["ink7"].size() == 28 && dbMock["ink8"].size() == 40);
+    dbMock["ink8"].resize(28);
+    boot();
+    u.selectFace(retroFace);
+    draw();
+    assert(u.palette(retroFace) == FaceColors(picker::presets[retroFace]));
+    u.customize(now);
+    draw();
+    for (int i = 0; i < 4; ++i) {
+        tap(163 + 70 * i, 109);
+        tap(65 + 48 * i, 259);
+    }
+    const auto split = u.draftPalette();
+    assert(split.outer == picker::presets[0] && split.accent == picker::presets[1] &&
+           split.needle == picker::presets[2] && split.digits == picker::presets[3]);
+    tap(233, 382);
+    assert(u.screen() == Screen::ColorPreview && u.palette(retroFace) != split);
+    tap(233, 233);
+    tap(333, 382);
+    assert(dbMock["ink8"].size() == 40);
+    boot();
+    assert(u.palette(retroFace) == split);
+    u.selectFace(retroFace);
+    draw();
+    u.customize(now);
+    draw();
+    tap(93, 109);
+    tap(353, 259);
+    assert(u.draftPalette().outer == split.outer && u.draftPalette().digits == split.digits &&
+           u.draftPalette().accent == picker::presets[6] && u.draftPalette().needle == picker::presets[6]);
+    tap(150, 318);
+    assert(u.draftPalette() == FaceColors{});
+    tap(133, 382);
+    assert(u.palette(retroFace) == split);
+    std::cout << "PASS Retro legacy ink, four independent colors, preview, save, reboot, link, reset and cancel\n";
+    u.selectFace(summerFace);
+    draw();
+    auto priorColors = dbMock;
+    u.customize(now);
+    draw();
+    tap(200, 188);
+    assert(u.draftColor() == picker::color(200, 188));
+    failSave = true;
+    tap(333, 382);
+    assert(u.screen() == Screen::Colors && dbMock == priorColors && u.color(summerFace) == picker::presets[2]);
+    failSave = false;
+    tap(150, 318);
+    tap(333, 382);
+    boot();
+    assert(u.color(summerFace) == 0 && u.color(haloFace) == picker::presets[0]);
+    u.customize(now);
+    draw();
+    now += 12000;
+    draw();
+    assert(u.screen() == Screen::Home);
+    u.customize(now);
+    s.stage = Stage::Retry;
+    draw();
+    assert(u.screen() == Screen::Home);
+    s = sample(3);
+    s.known = true;
+    boot();
+    u.selectFace(summerFace);
+    draw();
+    tap(233, 210);
+    tap(233, 158);
+    assert(u.demo());
+    priorColors = dbMock;
+    u.customize(now);
+    draw();
+    tap(113, 259);
+    tap(333, 382);
+    assert(u.color(summerFace) == picker::presets[1]);
+    tap(233, 210);
+    tap(150, 298);
+    assert(!u.demo() && !u.color(summerFace) && dbMock == priorColors);
+    dbMock.clear();
+    std::cout << "PASS current face colors, all gears, live speed, preview, cancel, NVS, reset, demo, timeout, disconnect\n";
     dbMock["slot0"] = "bad";
     shelf() = FaceShelf{};
     u = Ui{};

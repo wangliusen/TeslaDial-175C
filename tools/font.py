@@ -7,7 +7,7 @@ import hashlib, sys
 from PIL import ImageFont
 root = Path(__file__).resolve().parents[1]
 source = Path(sys.argv[1])
-ui = ''.join((root/'main'/source).read_text() for source in ('ui.cpp', 'faces.cpp', 'motion_face.hpp'))
+ui = ''.join((root/'main'/source).read_text() for source in ('ui.cpp', 'faces.cpp', 'motion_face.hpp', 'matrix_face.hpp'))
 chars = ''.join(sorted(set(chr(c) for c in range(32,127)) | {c for c in ui if ord(c)>127}))
 atlas = bytearray()
 glyphs = []

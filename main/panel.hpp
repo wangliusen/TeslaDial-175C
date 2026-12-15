@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
 
 namespace dial::panel {
 constexpr int side = 466, rows = 12;
@@ -29,6 +30,14 @@ inline constexpr auto crop = insets();
 static_assert(!(rows & 1) && !(side & 1));
 
 constexpr int strips = (side + rows - 1) / rows;
+// Keep precise logical extents until after projection. Rotating a mask of
+// 16 x 12 tiles and then rounding to tiles again can double the transfer.
+struct Instruments {
+    float angle = 0;
+    bool valid = false, moved = false;
+    int x = 0, y = 0, step = 0, width = 0, height = 0;
+    unsigned wheels = 0;
+};
 struct Damage {
     uint32_t bits[strips]{};
     void mark(int y, int first, int end) {
@@ -37,6 +46,19 @@ struct Damage {
         int a = first < 0 ? 0 : first / 16, b = end > side ? 30 : (end + 15) / 16;
         if (a < b)
             bits[y / rows] |= (1u << b) - (1u << a);
+    }
+    bool empty() const {
+        for (auto mask : bits)
+            if (mask)
+                return false;
+        return true;
+    }
+    void copyTo(const uint16_t *src, uint16_t *dst, int stride) const {
+        for (int y = 0; y < side; y += rows)
+            windows(y, [&](int x, int end) {
+                for (int j = y; j < side && j < y + rows; ++j)
+                    std::memcpy(dst + j * stride + x, src + j * stride + x, (end - x) * sizeof(uint16_t));
+            });
     }
     void join(const Damage &other) {
         for (int i = 0; i < strips; i++)
@@ -68,11 +90,17 @@ struct Damage {
 };
 // Two native RGB565 pixels to CO5300 wire order in a single transfer.
 // The framebuffer, row length and column offset are all word aligned.
-inline int pack(uint32_t *to, const uint16_t *src, int y, int h, int x, int end = -1) {
+// Reflect both the strip's destination and its row order. This also
+// works for the 10-row final strip and disjoint partial update windows.
+constexpr int panelY(int y, int h, bool hud) {
+    return hud ? side - y - h : y;
+}
+inline int pack(uint32_t *to, const uint16_t *src, int y, int h, int x, int end = -1, bool hud = false) {
     typedef uint32_t Word __attribute__((may_alias));
     int width = end < 0 ? side - 2 * x : end - x;
-    for (int i = 0; i < h; ++i) {
-        auto *from = reinterpret_cast<const Word *>(src + (y + i) * side + x);
+    int row = hud ? y + h - 1 : y;
+    for (int i = 0; i < h; ++i, row += hud ? -1 : 1) {
+        auto *from = reinterpret_cast<const Word *>(src + row * side + x);
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC unroll 4
 #endif

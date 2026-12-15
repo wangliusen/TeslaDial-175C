@@ -123,7 +123,7 @@ void TeslaBLE::Vehicle::set_connected(bool connected) {
   }
 }
 
-void TeslaBLE::Vehicle::loop() {
+void TeslaBLE::Vehicle::loop(bool tx_ready) {
   if (is_looping_) {
     return;
   }
@@ -133,7 +133,7 @@ void TeslaBLE::Vehicle::loop() {
     ~LoopGuard() { active = false; }
   } guard{is_looping_};
   message_processor_->process_messages();
-  if (is_connected_) {
+  if (is_connected_ && tx_ready) {
     process_follow_up_polls_();
     process_command_queue_();
   }
@@ -226,6 +226,12 @@ void TeslaBLE::Vehicle::process_command_queue_() {
         command->phase_started_at = now;
       }
       process_idle_command_(command);
+      // A live read with valid sessions went straight to READY. Send it on
+      // this tick. Never advance a handshake, retry or replacement command.
+      if (queued && command->drive_window.count() > 0 && !command->retry_count &&
+          command->state == CommandState::READY && peek_command_() == command) {
+        process_ready_command_(command);
+      }
       break;
     case CommandState::AUTHENTICATING:
       process_authenticating_command_(command);
@@ -237,7 +243,7 @@ void TeslaBLE::Vehicle::process_command_queue_() {
       process_ready_command_(command);
       break;
     case CommandState::WAITING_FOR_RESPONSE: {
-      // The dial pumps loop() only after the final write acknowledgement.
+      // The dial advances the command queue only after the final write acknowledgement.
       // A fresh read supersedes an unanswered speed sample. Never reuse the
       // old request ID or apply this policy to session setup or enrollment.
       if (command->drive_window.count() > 0) {
@@ -845,10 +851,13 @@ void TeslaBLE::Vehicle::process_complete_message() {
     return;
   }
 
-  std::vector<uint8_t> full_msg(rx_buffer_.begin(), rx_buffer_.begin() + msg_len);
-  std::vector<uint8_t> msg_data(rx_buffer_.begin() + FRAME_HEADER_SIZE, rx_buffer_.begin() + msg_len);
+  auto callback = raw_message_callback_;
+  std::vector<uint8_t> full_msg;
+  if (callback) {
+    full_msg.assign(rx_buffer_.begin(), rx_buffer_.begin() + msg_len);
+  }
   UniversalMessage_RoutableMessage msg = UniversalMessage_RoutableMessage_init_default;
-  if (client_->parse_universal_message(msg_data.data(), msg_data.size(), &msg) == 0) {
+  if (client_->parse_universal_message(rx_buffer_.data() + FRAME_HEADER_SIZE, msg_len - FRAME_HEADER_SIZE, &msg) == 0) {
     LOG_DEBUG("Successfully parsed universal message");
     log_routable_message(TESLA_LOG_TAG, &msg);
     message_processor_->queue_message(msg);
@@ -866,7 +875,6 @@ void TeslaBLE::Vehicle::process_complete_message() {
       recovery_attempted_ = false;
     }
   }
-  auto callback = raw_message_callback_;
   if (callback) {
     callback(full_msg);
   }

@@ -1,6 +1,7 @@
 #include "ui.hpp"
 #include "faces.hpp"
 #include "drive_stream.hpp"
+#include "link_timing.hpp"
 #include "parking_guard.hpp"
 #include "fields.hpp"
 #include <cassert>
@@ -112,6 +113,16 @@ static void pace() {
     assert(battery.include(30050, true));
     assert(battery.accept({70, 335}, 30110));
     assert(!battery.recover(32100, 32055));
+    battery = {};
+    assert(battery.include(0, true));
+    assert(!battery.recover(2020, 2020, 2000)); // Speed is still changing.
+    assert(!battery.recover(2349, 2349, 2000));
+    assert(battery.recover(2350, 2350, 2000));
+    assert(!battery.recover(2500, 2500, 2000));
+    assert(battery.include(15100, true));
+    assert(!battery.recover(19099, 19099, 19099));
+    assert(!battery.recover(19100, 18500, 18500)); // Still need a fresh reply.
+    assert(battery.recover(19110, 19110, 19110));  // Do not starve the battery.
     std::cout << "PASS range-only and both missing, cached fields do not cancel retries, preferred range and estimate\n";
     std::cout << "PASS SOC recovery, independent expiry, usable SOC, zero, stale and limited charge retry\n";
     Drive d{};
@@ -120,8 +131,11 @@ static void pace() {
     for (int ms = 0; ms < 2000; ms += 100) {
         assert(feed.due(ms, false) && !feed.due(ms, true));
         feed.begin(ms);
-        assert(!feed.due(ms + 99, false));
+        assert(!feed.due(ms + 49, false));
+        assert(feed.due(ms + 99, false) == (ms != 0));
         assert(feed.accept(d, 10000 + ms, ms + 45));
+        assert(feed.changed == ms + 45);
+        assert(!feed.due(ms + 49, false) && feed.due(ms + 50, false) && !feed.due(ms + 50, true));
         assert(feed.visible(ms + 45).speed == d.speed);
         d.speed++;
     }
@@ -135,11 +149,64 @@ static void pace() {
     d.gear = 'P';
     d.speed = 0;
     assert(feed.accept(d, 13500, 3770));
-    feed.begin(3800);
-    assert(!feed.due(4249, false) && feed.due(4250, false));
+    assert(!feed.due(4149, false) && feed.due(4150, false));
+    feed.begin(4150);
+    assert(!feed.due(4599, false) && feed.due(4600, false));
     d.gear = 'D';
-    assert(feed.accept(d, 13550, 3850));
-    assert(feed.due(3900, false));
+    assert(feed.accept(d, 13550, 4190));
+    assert(!feed.due(4199, false) && feed.due(4200, false));
+    feed.begin(4200);
+    assert(!feed.due(4440, true) && feed.accept(d, 13550, 4440));
+    assert(feed.changed == 4190 && feed.due(4440, false));
+    feed.begin(4440);
+    assert(!feed.due(4489, false) && feed.due(4490, false));
+    assert(feed.interval(5940) == 100); // Expired samples cannot authorize the faster cadence.
+    for (char gear : std::string("RN")) {
+        d.gear = gear;
+        assert(feed.accept(d, 13600, 5950) && feed.interval(5950) == 50);
+    }
+    LinkTuning tuning;
+    assert(tuning.take(false, 0, 244) == LinkTuning::Normal);
+    assert(tuning.take(true, 500, 244) == LinkTuning::None);
+    assert(tuning.take(true, 1200, 244) == LinkTuning::Fast);
+    assert(tuning.take(true, 2400, 244) == LinkTuning::Extend);
+    for (int i = 2500; i < 10000; i += 50)
+        assert(tuning.take(true, i, 244) == LinkTuning::None);
+    assert(tuning.take(false, 10000, 244) == LinkTuning::Normal);
+    assert(tuning.take(true, 11300, 244) == LinkTuning::Fast);
+    assert(tuning.take(true, 13000, 244) == LinkTuning::None);
+    tuning = {};
+    assert(tuning.take(true, 0, 20) == LinkTuning::Fast);
+    assert(tuning.take(true, 2400, 20) == LinkTuning::None);
+    DisplayStats stats;
+    stats.add({}, 10);
+    stats.add({100, 200}, 190);
+    stats.add({100, 90}, 190);
+    stats.add({100, 230, 1850}, 250);
+    stats.add({250, 380, 2600}, 401);
+    assert(stats.renderSum == 4450 && stats.renderMax == 2600);
+    assert(stats.count == 2 && stats.within == 1 && stats.totalSum == 301 && stats.totalMax == 151 &&
+           stats.localSum == 41 && stats.localMax == 21);
+    for (int replyMs : {25, 45, 50, 80, 150, 234, 500}) {
+        DriveStream stream;
+        d.gear = 'D';
+        int64_t expected = 0, replyAt = -1;
+        for (int64_t tick = 0; tick < 5000; ++tick) {
+            if (replyAt == tick) {
+                assert(stream.accept(d, tick, tick));
+                replyAt = -1;
+            }
+            assert(stream.due(tick, replyAt >= 0) == (tick == expected));
+            if (tick != expected)
+                continue;
+            assert(replyAt < 0);
+            stream.begin(tick);
+            replyAt = tick + replyMs;
+            expected += std::max(50, replyMs);
+        }
+    }
+    std::cout << "PASS synthetic 25-500 ms reply schedules, no overlapping reads or catch-up bursts\n";
+    std::cout << "PASS 50 ms live / 450 ms P, busy gate, BLE profiles, delayed battery recovery, DMA timing\n";
     std::cout << "PASS drive cadence, one request, stale and out-of-order samples, P to D\n";
 }
 static void parking() {

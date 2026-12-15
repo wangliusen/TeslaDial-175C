@@ -50,6 +50,66 @@ int main() {
                 assert(split[row * stride + col] == 0xad59);
         }
     }
+#ifdef HALO_SCANLINE
+    // Each incremental step must be bit-identical to a fresh retained
+    // surface. Never reuse the incremental renderer for the reference.
+    {
+        halo::Renderer motion;
+        halo::Input frame;
+        frame.energyArc = false;
+        frame.retained = true;
+        for (int t = 0; t <= 504; ++t) {
+            frame.speed = t <= 252 ? t : 504 - t;
+            frame.speedOnly = false;
+            auto a = engine.render(ref.data(), stride, frame);
+            frame.speedOnly = t != 0;
+            auto b = motion.render(split.data(), stride, frame, parallel);
+            assert(a && b && a.tapX == b.tapX && a.tapY == b.tapY && ref == split);
+        }
+        frame.fixedTint = true;
+        frame.accent = 0xb453ed;
+        frame.range = true;
+        frame.gear = 'R';
+        for (int speed : {42, 44, 38, 39, 120, 110, 118, 107, 235, 246, 238, 0, -9999}) {
+            frame.speed = speed;
+            frame.alert = speed < 0;
+            frame.speedOnly = false;
+            auto a = engine.render(ref.data(), stride, frame);
+            if (speed == 120)
+                motion.reset();
+            frame.speedOnly = speed != 42;
+            auto b = motion.render(split.data(), stride, frame, parallel);
+            assert(a && b && a.tapX == b.tapX && a.tapY == b.tapY && ref == split);
+        }
+        // Real Home UI enters motion, changes speed and returns to a
+        // native frame without borrowing the logical surface for display.
+        Snapshot car = sample(0);
+        car.known = true;
+        Ui ui;
+        ui.begin(car, 60, 0);
+        ui.selectFace(haloFace);
+        assert(ui.render(ref.data(), stride, {}, true, HaloFrame::Start));
+        car.drive.speed = 92;
+        ui.update(car, 90);
+        assert(ui.render(ref.data(), stride, {}, true, HaloFrame::Speed));
+        assert(ui.energyAt(233, 411));
+        assert(ui.render(split.data(), stride, {}, true, HaloFrame::Start));
+        assert(ref == split);
+        Pose pose{1799, 70, -85, true};
+        assert(ui.render(split.data(), stride, pose, true));
+        frame = {};
+        frame.speed = 92;
+        frame.energyArc = false;
+        frame.level = pose.level;
+        frame.tiltX = pose.tiltX;
+        frame.tiltY = pose.tiltY;
+        auto target = engine.render(ref.data(), stride, frame);
+        assert(target && ui.energyAt(target.tapX, target.tapY));
+        assert(ref == split);
+        std::puts(
+            "PASS Halo retained light, speed, needle, native settle and range, including reset and reverse sweeps");
+    }
+#endif
     Glass glass;
     for (int level : {900, -900, 1800, 1210, -427, 0}) {
         Ui ui;

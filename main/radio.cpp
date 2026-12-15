@@ -28,6 +28,7 @@ enum class Kind {
     ScanEnd,
     Connected,
     Interval,
+    Length,
     Closed,
     Mtu,
     Service,
@@ -130,6 +131,11 @@ int gap(ble_gap_event *e, void *tag) {
     case BLE_GAP_EVENT_CONN_UPDATE:
         m.kind = Kind::Interval;
         m.a = e->conn_update.status;
+        break;
+    case BLE_GAP_EVENT_DATA_LEN_CHG:
+        m.kind = Kind::Length;
+        m.a = e->data_len_chg.max_tx_octets;
+        m.b = e->data_len_chg.max_rx_octets;
         break;
     case BLE_GAP_EVENT_NOTIFY_RX: {
         auto &n = e->notify_rx;
@@ -255,6 +261,7 @@ void Radio::close() {
     connection_ = 0xffff;
     low_ = high_ = writeAt_ = readAt_ = readEnd_ = cccd_ = 0;
     subscription_ = 0;
+    tuning_ = {};
     status_ = {};
     payload_ = 20;
     packet_.clear();
@@ -278,23 +285,37 @@ Event Radio::activate(uint16_t mtu) {
     payload_ = mtu >= 23 ? std::min<uint16_t>(mtu, 247) - 3 : 20;
     return Event::Ready;
 }
-void Radio::tuneForDriving() {
-    // A single optional parameter update after discovery. Keep the peer's
-    // settings if rejected. Never restart enrollment for a tuning failure.
+void Radio::tuneForDriving(bool driving, int64_t now) {
+    if (phase_ != Phase::Active)
+        return;
+    const bool wasFast = tuning_.fast;
+    auto step = tuning_.take(driving, now, payload_);
+    if (step == LinkTuning::None)
+        return;
+    // ATT MTU and controller data length are independent. Request enough
+    // link-layer room for a 247-byte ATT packet plus its L2CAP header.
+    if (step == LinkTuning::Extend) {
+        int rc = ble_gap_set_data_len(connection_, 251, 2120);
+        ESP_LOGW("dial-rate", "data_len_request=%d", rc);
+        return;
+    }
+    // Use the normal profile for verification and parking. Any rejection
+    // leaves the existing connection and its negotiated parameters intact.
     ble_gap_conn_desc conn{};
-    if (phase_ != Phase::Active || ble_gap_conn_find(connection_, &conn))
+    if (ble_gap_conn_find(connection_, &conn))
         return;
     int result = 0;
-    if (conn.conn_itvl > 16 || conn.conn_latency) {
+    const uint16_t low = driving ? 6 : 12, high = driving ? 8 : 16;
+    if (conn.conn_itvl > high || (wasFast && !driving && conn.conn_itvl < low) || conn.conn_latency) {
         ble_gap_upd_params p{};
-        p.itvl_min = 12; // 15 to 20 ms, in 1.25 ms units
-        p.itvl_max = 16;
+        p.itvl_min = low;
+        p.itvl_max = high;
         p.latency = 0;
         p.supervision_timeout = std::max<uint16_t>(200, conn.supervision_timeout);
         result = ble_gap_update_params(connection_, &p);
     }
-    ESP_LOGW("dial-rate", "payload=%u interval_us=%u latency=%u update=%d", unsigned(payload_),
-             unsigned(conn.conn_itvl) * 1250, unsigned(conn.conn_latency), result);
+    ESP_LOGW("dial-rate", "payload=%u interval_us=%u latency=%u target_us=%u update=%d", unsigned(payload_),
+             unsigned(conn.conn_itvl) * 1250, unsigned(conn.conn_latency), unsigned(high) * 1250, result);
 }
 bool Radio::fragment() {
     status_ = {BleStep::Write};
@@ -383,6 +404,9 @@ Event Radio::poll(std::vector<uint8_t> &data) {
                          unsigned(conn.conn_latency), unsigned(m.a));
             break;
         }
+        case Kind::Length:
+            ESP_LOGW("dial-rate", "tx_octets=%u rx_octets=%u", unsigned(m.a), unsigned(m.b));
+            break;
         case Kind::Service:
             low_ = m.a;
             high_ = m.b;

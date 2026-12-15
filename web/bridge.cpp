@@ -58,6 +58,7 @@ enum Field {
     tiltX,
     tiltY,
     tiltEnabled,
+    wholeMatrix,
     unixSeconds,
     fields
 };
@@ -130,8 +131,10 @@ void reset(Mode m, bool menu = false) {
     view = mode == Mode::Wizard ? Snapshot{} : mode == Mode::Offline ? disconnected(Stage::Retry) : live(true);
     const auto clock = ui.clock;
     const auto plan = ui.savedPlan();
+    const auto colors = ui.savedColors();
     ui = Ui{};
     ui.plan = plan;
+    ui.restoreColors(colors);
     ui.clock = clock;
     ui.clock.sync(d[unixSeconds], now);
     Preferences p{uint8_t(d[limit]), uint8_t(d[heat]), Footer(std::clamp(d[footer], 0, 2)),
@@ -139,6 +142,7 @@ void reset(Mode m, bool menu = false) {
     bool rest = !menu && mode == Mode::Normal && d[idle] && d[gear] == 0;
     ui.begin(view, d[light], now - (rest ? 31000 : 0), p, settings(), d[rangeMode] != 0);
     ui.selectFace(d[faceIndex]);
+    ui.setMatrixGravity(!d[wholeMatrix]);
     if (mode == Mode::Normal && d[footer] == 3) {
         // Spectrum is intentionally a per-session option on hardware. Exercise
         // the corresponding UI path here and feed only synthetic audio levels.
@@ -165,7 +169,7 @@ void nextState() {
     if (mode == Mode::Verify && now - started >= 950)
         mode = Mode::Normal;
     if (mode == Mode::Normal)
-        view = live(ui.demo() || ui.screen() != Screen::Home);
+        view = live(ui.demo() || (ui.screen() != Screen::Home && !ui.editingColor()));
 }
 void handle(int x, int y) {
     bool before = ui.demo();
@@ -234,6 +238,7 @@ void paint() {
     d[tiltX] = p.tiltX;
     d[tiltY] = p.tiltY;
     d[tiltEnabled] = p.enabled;
+    d[wholeMatrix] = !ui.matrixGravity();
     dirty |= d[shot] != lastShot || d[lookX] != lastLookX || d[lookY] != lastLookY || d[depthBoost] != lastDeep;
     lastDeep = d[depthBoost];
     lastLookX = d[lookX];
@@ -266,12 +271,12 @@ void paint() {
 
 extern "C" __attribute__((import_module("studio"), import_name("surface"))) int
 drawSurface(uint16_t *, int index, int speed, int gear, int soc, int km, int range, int over, int alert,
-            int footer, int shot, int tiltX, int tiltY, int lookX, int lookY, int depthBoost);
+            int footer, int shot, int tiltX, int tiltY, int lookX, int lookY, int depthBoost, unsigned fixedColor);
 namespace dial {
-EnergyArea previewSurface(int index, const Snapshot &s, bool range, bool over, bool alert, bool footer) {
+EnergyArea previewSurface(int index, const Snapshot &s, bool range, bool over, bool alert, bool footer, uint32_t fixedColor) {
     const int center =
         drawSurface(src, index, s.drive.speed, s.drive.gear, s.battery.soc, s.battery.km, range, over, alert,
-                    footer, d[shot], d[tiltX], d[tiltY], d[lookX], d[lookY], d[depthBoost]);
+                    footer, d[shot], d[tiltX], d[tiltY], d[lookX], d[lookY], d[depthBoost], fixedColor);
     projectedSurface = center > 0;
     return center ? EnergyArea{center & 65535, 79, 38, center >> 16} : EnergyArea{};
 }
@@ -283,7 +288,7 @@ static dial::halo::Renderer haloRenderer;
 static dial::halo::Result haloStats;
 WEB(haloFrame)
 int haloFrame(uint16_t *dst, int speed, int gear, int soc, int km, int range, int over, int alert, int footer,
-              int tiltX, int tiltY, int hueOffset, unsigned accent) {
+              int tiltX, int tiltY, int hueOffset, unsigned accent, unsigned fixedColor) {
     using dial::halo::side;
     static_assert(side == edge);
     dial::halo::Input in;
@@ -298,7 +303,8 @@ int haloFrame(uint16_t *dst, int speed, int gear, int soc, int km, int range, in
     in.tiltX = tiltX;
     in.tiltY = tiltY;
     in.hueOffset = hueOffset;
-    in.accent = accent;
+    in.accent = fixedColor ? fixedColor : accent;
+    in.fixedTint = fixedColor != 0;
     haloStats = haloRenderer.render(dst, side, in);
     return haloStats ? (haloStats.tapX << 16) | haloStats.tapY : 0;
 }
@@ -317,6 +323,39 @@ WEB(addFace) int addFace(int replace) {
     if (target < 0 || !shelf().set(target, upload))
         return -1;
     return target;
+}
+WEB(setColor) void setColor(int i, unsigned rgb) {
+    if (i < 0 || i >= shelf().size() || rgb > 0xffffff) return;
+    auto colors = ui.savedColors();
+    colors[i] = rgb;
+    ui.restoreColors(colors);
+    ready = false;
+}
+WEB(faceColor) unsigned faceColor(int i) {
+    return i >= 0 && i < shelf().size() ? ui.color(i) : 0;
+}
+WEB(setRetroColors) void setRetroColors(unsigned outer, unsigned inner, unsigned needle, unsigned digits) {
+    auto colors = ui.savedColors();
+    auto &inks = colors[retroFace];
+    inks.outer = outer;
+    inks.accent = inner;
+    inks.needle = needle;
+    inks.digits = digits;
+    if (!inks.valid() || ui.demo() || ui.editingColor()) return;
+    ui.restoreColors(colors);
+    ui.invalidatePlate();
+    ready = false;
+}
+WEB(retroColor) unsigned retroColor(int index) {
+    const auto &inks = ui.palette(retroFace);
+    const unsigned values[] = {inks.outer, inks.accent, inks.needle, inks.digits};
+    return index >= 0 && index < 4 ? values[index] : 0;
+}
+static int colorChanged = -1;
+WEB(takeColorChange) int takeColorChange() {
+    int index = colorChanged;
+    colorChanged = -1;
+    return index;
 }
 WEB(controls) int *controls() {
     return d;
@@ -393,6 +432,9 @@ WEB(frame) void frame(int ms, int command, int x, int y) {
         reset(Mode::Normal, true);
         parkTap(316, 323);
         break;
+    case 14:
+        ui.customize(now);
+        break;
     case 13: { // Signed upward travel in display pixels. Only commit on lift.
         auto r = ui.slideLight(x, y == 1 ? LightSlide::Preview : y == 2 ? LightSlide::Commit : LightSlide::Cancel, now);
         if (r.op == Op::Light)
@@ -414,6 +456,10 @@ WEB(frame) void frame(int ms, int command, int x, int y) {
         parkTap(316, 323);
         parkTap(233, 299);
         break;
+    }
+    if (ui.savingColor()) {
+        colorChanged = ui.face();
+        ui.colorSaved(true);
     }
     paint();
 }

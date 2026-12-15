@@ -4,14 +4,22 @@
 namespace dial {
 // One outstanding query. Late replies cannot create a catch-up burst.
 struct DriveStream {
-    static constexpr int activeMs = 100, parkedMs = 450, staleMs = 1500;
-    int64_t next = 0, sent = -1, received = -1, lastCarTime = -1;
+    static constexpr int activeMs = 50, probeMs = 100, parkedMs = 450, staleMs = 1500;
+    int64_t next = 0, sent = -1, received = -1, lastCarTime = -1, changed = -1;
     Drive value{};
     bool due(int64_t now, bool busy) const { return !busy && now >= next; }
     bool parked() const { return value.gear == 'P' && value.speed <= 0; }
+    int interval(int64_t now) const {
+        if (!fresh(now))
+            return probeMs;
+        if (parked())
+            return parkedMs;
+        return value.gear == 'D' || value.gear == 'R' || value.gear == 'N' || value.speed > 0 ? activeMs
+                                                                                              : probeMs;
+    }
     void begin(int64_t now) {
         sent = now;
-        next = now + (parked() && fresh(now) ? parkedMs : activeMs);
+        next = now + interval(now);
     }
     bool fresh(int64_t now) const { return received >= 0 && now >= received && now - received < staleMs; }
     bool accept(const Drive &sample, int64_t carTime, int64_t now) {
@@ -23,10 +31,12 @@ struct DriveStream {
             return false;
         if (carTime > 0)
             lastCarTime = carTime;
+        if (!fresh(now) || value.gear != sample.gear || value.speed != sample.speed)
+            changed = now;
         value = sample;
         received = now;
-        if (!parked() && sent >= 0)
-            next = std::min(next, sent + activeMs);
+        if (sent >= 0)
+            next = sent + interval(now);
         return true;
     }
     Drive visible(int64_t now) const { return fresh(now) ? value : Drive{}; }
@@ -45,11 +55,15 @@ struct BatteryStream {
         retryAt = now + retryMs;
         return true;
     }
-    bool recover(int64_t now, int64_t lastDrive) {
+    bool recover(int64_t now, int64_t lastDrive, int64_t lastChange = -1) {
         // Only a new drive reply can open a recovery slot. Never delay a
         // fresh sample by attaching a retry to a stalled or expired stream.
         if (retryAt < 0 || now < retryAt || now >= next || lastDrive < retryAt ||
             lastDrive > now || now - lastDrive > 100)
+            return false;
+        // Prefer a moment of steady speed for the standalone battery retry.
+        // Still allow it after two extra seconds of continuous speed changes.
+        if (lastChange >= 0 && now - lastChange < 350 && now - retryAt < 2000)
             return false;
         retryAt = -1;
         return true;

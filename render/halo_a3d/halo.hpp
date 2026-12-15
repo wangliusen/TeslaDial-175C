@@ -24,6 +24,11 @@ struct Input {
     // unused pixels at either end. A null mask requests the full square.
     const uint8_t *insets = nullptr;
     bool energyArc = true;
+    bool fixedTint = false;
+    // Front-facing logical source for the motion compositor. speedOnly
+    // promises the last retained destination with unchanged other readings.
+    bool speedOnly = false;
+    bool retained = false, prewarm = false;
 #ifdef HALO_SCANLINE
     bool scanline = true;
 #else

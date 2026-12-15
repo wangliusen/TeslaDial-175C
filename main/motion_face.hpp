@@ -495,7 +495,7 @@ static void reading(Paint &g, const FacePack &pack, const MotionSpec &m, uint16_
                 const int roll = (2 * i - v.count + 1) * lateral / 8;
                 const int top = m.reverseLayout || m.custom ? 90 : 122;
                 const int bottom = m.reverseLayout || m.custom ? 358 : 400;
-                d.y = std::clamp(d.y - longitudinal * 2 / 3 + roll, 16 * top, 16 * (bottom - v.height));
+                d.y = std::clamp(d.y - longitudinal + roll, 16 * top, 16 * (bottom - v.height));
             }
         };
         move(next);
@@ -626,7 +626,7 @@ static void charge(Paint &g, const FacePack &pack, int center, int value, int si
     }
 }
 static EnergyArea draw(Paint &g, const Snapshot &s, const FacePack &pack, bool range, FaceAnimation *a,
-                       int64_t now) {
+                       int64_t now, uint32_t fixedColor) {
     const auto m = pack.spec();
     const auto &d = s.drive;
     const bool parked = m.park && d.gear == 'P' && d.speed <= 0;
@@ -655,7 +655,7 @@ static EnergyArea draw(Paint &g, const Snapshot &s, const FacePack &pack, bool r
         a->gear = d.gear;
         a->floating = m.amplitude && code != missing;
     }
-    uint16_t accent = tint(m, std::max(speed, 0));
+    uint16_t accent = fixedColor ? rgb(fixedColor) : tint(m, std::max(speed, 0));
     panel::Damage extra{};
     auto plate = background(g, m, accent, speed, parked, pack, a, extra);
     panel::Damage mask{};

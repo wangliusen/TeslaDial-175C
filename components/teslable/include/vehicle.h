@@ -202,7 +202,9 @@ class Vehicle {
  public:
   Vehicle(const std::shared_ptr<BleAdapter> &ble, const std::shared_ptr<StorageAdapter> &storage);
 
-  void loop();
+  // Process received messages even while the last GATT write is awaiting
+  // confirmation. Do not advance TX state or start the reply timer until idle.
+  void loop(bool tx_ready = true);
 
   void on_rx_data(const std::vector<uint8_t> &data);
 

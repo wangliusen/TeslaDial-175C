@@ -36,6 +36,7 @@ constexpr int stride = diameter;
 int applied = -1;
 Backlight backlight;
 bool panelSleeping = false;
+bool turning = false;
 nvs_handle_t clockStorage = 0;
 void beginClock() {
     if (nvs_open("dialclock", NVS_READWRITE, &clockStorage) == ESP_OK) {
@@ -54,12 +55,22 @@ int64_t nowMs() {
 }
 
 QueueHandle_t gestures = nullptr;
+SemaphoreHandle_t refresh = nullptr;
+void wakeDisplay() {
+    xSemaphoreGive(refresh); // Multiple samples coalesce. The latest view is in the link queue.
+}
+void postGesture(const Tap &tap) {
+    if (xQueueSend(gestures, &tap, 0) == pdTRUE)
+        wakeDisplay();
+}
 struct Frame {
     const uint16_t *pixels;
     Tap page;
     Pose hit;
     bool partial;
     panel::Damage damage;
+    DriveTiming timing;
+    speed::Delta digits{};
 };
 QueueHandle_t frames = nullptr;
 SemaphoreHandle_t idle = nullptr;
@@ -133,7 +144,7 @@ void sampleTouch(Pointer &input) {
     } else if (!input.release(tap)) {
         return;
     }
-    xQueueSend(gestures, &tap, 0);
+    postGesture(tap);
 }
 struct PmuBus {
     i2c_master_dev_handle_t device = nullptr;
@@ -165,13 +176,17 @@ void present(void *) {
     auto poll = [&] {
         int64_t now = nowMs();
         if (now >= nextTouch) {
-            const bool next = boot.sample(gpio_get_level(GPIO_NUM_0) == 0, now);
             const bool toggle = hasPmu && power.poll(pmu, now);
-            if (toggle || next) {
-                Tap key{};
-                key.key = toggle ? SideKey::Power : SideKey::Next;
+            if (toggle)
+                boot = {};
+            const auto action = toggle                ? SideKey::Power
+                                : input.page().onDial ? boot.click(gpio_get_level(GPIO_NUM_0) == 0, now)
+                                                      : SideKey::None;
+            if (action != SideKey::None) {
+                Tap key = input.page();
+                key.key = action;
                 input.cancel();
-                xQueueSend(gestures, &key, 0); // Never block the DMA owner.
+                postGesture(key);
             }
             sampleTouch(input);
             nextTouch = now + 15;
@@ -184,24 +199,46 @@ void present(void *) {
             // the same buffer back to the CPU before its completion interrupt.
             int index = 0;
             bool pending = false;
-            for (int y = 0; y < diameter; y += panel::rows) {
-                auto transfer = [&](int x, int end) {
-                    int h = std::min(panel::rows, diameter - y);
-                    int w = panel::pack(dma[index], job.pixels, y, h, x, end);
-                    if (pending)
-                        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-                    ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(lcd, x, y, x + w, y + h, dma[index]));
-                    index ^= 1;
-                    pending = true;
-                    poll();
-                };
-                if (job.partial)
-                    job.damage.windows(y, transfer);
-                else
-                    transfer(panel::crop.x[y], diameter - panel::crop.x[y]);
+            auto submit = [&](int x, int top, int w, int h) {
+                if (pending)
+                    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+                ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(lcd, x, top, x + w, top + h, dma[index]));
+                index ^= 1;
+                pending = true;
+                poll();
+            };
+            if (!job.digits.empty()) {
+                // The unit and all unchanged pixels stay in panel memory.
+                // Time glyph lookup and DMA preparation, excluding QSPI waits.
+                auto begin = esp_timer_get_time();
+                job.digits.windows(job.hit.level, job.page.hud, [&](const speed::Window &s) {
+                    s.paint(reinterpret_cast<uint16_t *>(dma[index]));
+                    job.timing.renderUs += unsigned(esp_timer_get_time() - begin);
+                    submit(s.x, s.y, s.w, s.h);
+                    begin = esp_timer_get_time();
+                });
+                job.timing.renderUs += unsigned(esp_timer_get_time() - begin);
+            } else {
+                for (int y = 0; y < diameter; y += panel::rows) {
+                    auto transfer = [&](int x, int end) {
+                        int h = std::min(panel::rows, diameter - y);
+                        const int top = panel::panelY(y, h, job.page.hud);
+                        int w = panel::pack(dma[index], job.pixels, y, h, x, end, job.page.hud);
+                        submit(x, top, w, h);
+                    };
+                    if (job.partial)
+                        job.damage.windows(y, transfer);
+                    else
+                        transfer(panel::crop.x[y], diameter - panel::crop.x[y]);
+                }
             }
             if (pending)
                 ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            if (pending && job.timing.received >= 0)
+                drivePresented(job.timing, nowMs(), !job.digits.empty());
+            // Don't deliver a delayed single click on a new page or face.
+            if (!input.page().matches(job.page))
+                boot = {};
             input.show(job.page, job.hit);
             xSemaphoreGive(idle);
         }
@@ -209,16 +246,19 @@ void present(void *) {
     }
 }
 Tap page() {
-    return {{}, ui.screen(), ui.face(), ui.demo()};
+    return {{}, ui.screen(), ui.face(), ui.demo(), ui.hud(), ui.onDial()};
 }
 void handle(const Tap &click) {
     if (click.key != SideKey::None) {
+        if (click.key != SideKey::Power && !click.matches(page()))
+            return;
         const int before = ui.face();
         const bool demo = ui.demo();
         ui.sideKey(click.key, nowMs());
         saveFaceChoice(ui, before, demo);
-        ESP_LOGW("dial", "key %s: screen=%s slot=%d", click.key == SideKey::Power ? "PWR" : "BOOT",
-                 ui.asleep() ? "off" : "on", ui.face());
+        const char *name = click.key == SideKey::Power ? "PWR" : click.key == SideKey::Hud ? "BOOT x2" : "BOOT";
+        ESP_LOGW("dial", "key %s: screen=%s slot=%d hud=%d", name, ui.asleep() ? "off" : "on", ui.face(),
+                 ui.hud());
         return;
     }
     // A timed-out menu can still be the last transmitted page. Consume its
@@ -230,6 +270,10 @@ void handle(const Tap &click) {
     }
     if (!click.matches(page()))
         return;
+    if (click.held) {
+        ui.customize(nowMs());
+        return;
+    }
     if (click.slide != LightSlide::None) {
         auto action = ui.slideLight(click.lift, click.slide, nowMs());
         if (action.op == Op::Light)
@@ -237,10 +281,15 @@ void handle(const Tap &click) {
         return;
     }
     auto before = ui.mount();
+    const bool gravity = ui.matrixGravity();
     const int timeout = ui.clock.timeout;
     const auto beforePlan = ui.plan;
     auto action = ui.touch(click.point.x, click.point.y, nowMs(), click.swipe);
     saveFaceChoice(ui, click.face, click.demo);
+    if (!click.demo && gravity != ui.matrixGravity())
+        saveMatrixGravity(ui);
+    if (ui.savingColor())
+        saveFaceColor(ui);
     if (!click.demo && !ui.demo() && beforePlan != ui.plan)
         ui.planSaved(clockStorage && ui.plan.valid() &&
                      nvs_set_blob(clockStorage, "light_plan", &ui.plan, sizeof ui.plan) == ESP_OK &&
@@ -263,7 +312,7 @@ uint16_t *spare(const uint16_t *avoid = nullptr) {
     return nullptr;
 }
 void repaint(const Tap *click) {
-    readLink(view);
+    auto timing = readLink(view);
     ui.update(view, nowMs());
     if (click)
         handle(*click);
@@ -274,6 +323,7 @@ void repaint(const Tap *click) {
     // Panel commands must follow the final DMA completion. Keep the BLE and
     // touch tasks alive, but stop drawing and sampling motion in standby.
     if (ui.asleep()) {
+        turning = false;
         if (!panelSleeping) {
             xSemaphoreTake(idle, portMAX_DELAY);
             bsp_display_brightness_set(0);
@@ -298,7 +348,15 @@ void repaint(const Tap *click) {
         if (panelSleeping)
             return;
     }
-    bool dirty = ui.dirty() || wake;
+    // A mode transition has no reusable physical LCD pixels. Treat it
+    // like a new surface, including in the retained Halo and Retro paths.
+    static bool shownHud = false;
+    const bool newSurface = wake || shownHud != ui.hud();
+    if (newSurface) {
+        ui.invalidatePlate();
+        turning = false;
+    }
+    bool dirty = ui.dirty() || newSurface;
     auto wanted = ui.pose();
     // Keep the QR steady at the last readable angle. No IMU-driven frames
     // while scanning. Touch, status changes and the countdown still work.
@@ -311,26 +369,196 @@ void repaint(const Tap *click) {
     // A rotated partial frame samples neighbors beyond each changed tile.
     // Keep a complete logical frame separate from the two DMA surfaces.
     static bool retained = false;
-    const bool rotateDigits = motion && digitsOnly && wanted.level && ui.screen() == Screen::Home;
-    if (dirty) {
-        if (wake || retained != rotateDigits)
+    if (newSurface)
+        retained = false;
+    // Jade and Matrix update the same logical image in place, even at zero degrees.
+    // Never hand this image to DMA: only publish copies in the two other buffers.
+    const bool matrix = ui.face() == matrixFace && digitsOnly && ui.screen() == Screen::Home;
+    const bool jade = ui.face() == jadeFace && ui.onDial();
+    const bool tiled = matrix || jade;
+    const bool keepSource = motion && (tiled || (digitsOnly && wanted.level && ui.screen() == Screen::Home));
+    static Ui::Readout current{};
+    static int64_t settleAt = 0;
+    static int field = 0;
+    static Pose digitPose{};
+    const auto now = nowMs();
+    const bool canScan = motion && !fixedFace(ui.face()) && ui.face() < builtins &&
+                         ui.screen() == Screen::Home && !ui.showingClock() &&
+                         (ui.demo() || view.stage == Stage::Live);
+    const bool tiltChanged = wanted.tiltX != shown.tiltX || wanted.tiltY != shown.tiltY;
+    const bool halo = canScan && ui.face() == haloFace;
+    const bool plane =
+        halo || ui.face() == jadeFace || ui.face() == retroFace || (ui.face() == matrixFace && !digitsOnly);
+    const bool changed = wanted.level != shown.level || (plane && tiltChanged);
+    if (canScan && changed) settleAt = now + 85;
+    const bool scan = canScan && (changed || (turning && now < settleAt));
+    const bool retro = canScan && ui.face() == retroFace;
+    const bool settling = turning && !scan;
+    if (settling && !retro && !halo) {
+        // Discard the two different rim angles and restore the normal
+        // full-quality renderer before permitting further partial updates.
+        ui.invalidatePlate();
+        retained = false;
+        dirty = true;
+    }
+    // Halo retains one logical face across acceleration, leveling and their
+    // transitions. The LCD task sees only the two separate output surfaces.
+    static bool haloRetained = false;
+    bool haloSpeed = false;
+    const bool firstHalo = halo && (!haloRetained || newSurface);
+    haloRetained = halo;
+    const bool entering = scan && !turning;
+    turning = scan;
+    bool whole = false;
+    static bool retroRetained = false;
+    const bool firstRetro = retro && (!retroRetained || newSurface);
+    retroRetained = retro;
+    // Measure only changed live readings. Stop before waiting for LCD DMA.
+    const auto drawStart = timing.received >= 0 ? esp_timer_get_time() : 0;
+    speed::Delta digits{};
+    const bool direct = dirty && !newSurface && wanted == shown && ui.takeSpeedDelta(digits);
+    if (direct) {
+        dirty = !digits.empty();
+    } else if (halo) {
+        const auto key = ui.readout();
+        const bool replace = firstHalo || entering || settling || key != current;
+        const int delta = std::abs(wanted.level - shown.level);
+        whole = firstHalo || key.gear != current.gear || key.demo != current.demo || key.soc != current.soc ||
+                key.km != current.km || key.range != current.range || key.badge != current.badge ||
+                key.palette != current.palette || (key.speed < 0) != (current.speed < 0) ||
+                std::min(delta, 3600 - delta) > 120 || std::abs(wanted.tiltX - shown.tiltX) > 60 ||
+                std::abs(wanted.tiltY - shown.tiltY) > 60;
+        haloSpeed = scan && !entering && !whole && key.speed != current.speed && key.badge < 0;
+        current = key;
+        if (firstHalo || entering) {
             ui.invalidatePlate();
-        if (!retained || !rotateDigits)
+            retained = false;
+        }
+        if (replace) {
+            // Never reuse a front buffer for the first logical motion frame.
+            // After settling, restore the native lighting and scale emphasis.
+            if (!scan || firstHalo || entering)
+                source = spare();
+            const auto frame = !scan ? HaloFrame::Native : haloSpeed ? HaloFrame::Speed : HaloFrame::Start;
+            projected = ui.render(source, stride, scan ? Pose{} : wanted, true, frame);
+            indexed = false;
+        }
+        dirty = replace || scan;
+    } else if (retro) {
+        // One complete logical image owned only by the renderer, two spare
+        // surfaces for DMA. A new IMU sample never rebuilds the dial itself.
+        if (firstRetro) {
             source = spare();
-        retained = rotateDigits;
-        projected = ui.render(source, stride, wanted, true);
+            ui.invalidatePlate();
+            retained = false;
+            dirty = true;
+        }
+        if (dirty) {
+            projected = ui.render(source, stride, {}, true);
+            indexed = false;
+        }
+        whole = firstRetro || settling || entering || (dirty && !ui.partialFrame());
+        dirty |= whole || changed;
+    } else if (scan) {
+        auto key = ui.readout();
+        whole = entering || newSurface || key != current;
+        current = key;
+        if (entering) {
+            source = spare();
+            ui.invalidatePlate();
+            retained = false;
+        }
+        // The unrotated face stays separate from both LCD surfaces. Keep
+        // live digit motion and every change of the displayed vehicle data.
+        // Avoid rebuilding a whole Summer plate for subpixel changes while
+        // rotating. Always measure from the last drawn pose, not the last tick.
+        const int threshold = ui.face() == summerFace ? 8 : 1;
+        const bool redrawDigits = digitsOnly && (std::abs(wanted.tiltX - digitPose.tiltX) >= threshold ||
+                                                 std::abs(wanted.tiltY - digitPose.tiltY) >= threshold);
+        dirty = whole || redrawDigits;
+        if (dirty) {
+            digitPose = digitsOnly ? wanted : Pose{};
+            digitPose.level = 0;
+            projected = ui.render(source, stride, digitPose, true);
+            indexed = false;
+        }
+    } else if (dirty) {
+        if (newSurface || retained != keepSource)
+            ui.invalidatePlate();
+        if (!retained || !keepSource)
+            source = spare();
+        retained = keepSource;
+        projected = ui.render(source, stride, wanted, !tiled || motion);
         indexed = false;
     }
     int brightness = backlight.tick(ui.brightness(), !wake && ui.fadeLight(), nowMs());
-    if (!dirty && wanted == shown && applied == brightness)
+    if (!dirty && (halo || wanted == shown) && applied == brightness)
         return;
     auto output = source;
     Pose hit = projected || digitsOnly ? Pose{wanted.level} : wanted;
+    if (scan && !digitsOnly) {
+        hit = wanted;
+        hit.haloPlane = projected && halo;
+    }
     auto damage = ui.damage();
-    bool partial = ui.partialFrame() && projected;
-    if (!projected && rotateDigits && ui.partialFrame() && shown.level == wanted.level) {
+    const bool flatRetro = ui.face() == retroFace && !wanted.level && !wanted.tilted() &&
+                           !shown.level && !shown.tilted();
+    bool partial = ui.partialFrame() && (projected || flatRetro);
+    if (!scan && tiled && motion && ui.partialFrame() && shown.level == wanted.level && damage.empty()) {
+        // Equal quantized offsets need neither a new panel transaction nor a
+        // new touch transform. Still allow a brightness transition to finish.
+        shown = wanted;
+        if (applied == brightness) return;
+        dirty = false;
+    }
+    if (!halo && scan && (dirty || wanted != shown)) {
+        int delta = std::abs(wanted.level - shown.level);
+        if (std::min(delta, 3600 - delta) > 7 || std::abs(wanted.tiltX - shown.tiltX) > 20 ||
+            std::abs(wanted.tiltY - shown.tiltY) > 20)
+            whole = true;
+    }
+    if (direct) {
+        // Two readings suffice. Never sample a stale framebuffer to draw a digit.
+        output = visible;
+    } else if (halo && scan) {
         output = spare(source);
-        damage = glass.rotateDamage(source, output, stride, hit, damage);
+        damage = glass.haloScan(source, output, stride, hit, current.speed, whole, haloSpeed);
+        partial = true;
+    } else if (retro) {
+        if (dirty || wanted != shown) {
+            if (!scan && !whole && damage.empty() && wanted == shown) {
+                if (applied == brightness)
+                    return;
+                dirty = false;
+            } else {
+                output = spare(source);
+                field = whole ? 0 : (field + 1) % 3;
+                damage = glass.instruments(source, output, stride, hit, damage, ui.instruments(), whole, scan,
+                                           field);
+                partial = true;
+            }
+        }
+    } else if (scan) {
+        if (dirty || wanted != shown) {
+            output = spare(source);
+            field = whole ? 0 : field == 1 ? 2 : 1;
+            damage = glass.scan(source, output, stride, hit, field);
+            partial = true;
+        }
+    } else if (tiled && motion && !wanted.level) {
+        output = spare(source);
+        partial = ui.partialFrame() && !shown.level;
+        if (partial) {
+            damage.copyTo(source, output, stride);
+        } else {
+            std::memcpy(output, source, diameter * stride * sizeof(uint16_t));
+        }
+    } else if (!projected && keepSource && ui.partialFrame() && shown.level == wanted.level) {
+        output = spare(source);
+        if (matrix)
+            glass.rotateWindows(source, output, stride, hit, damage);
+        else
+            damage = glass.rotateDamage(source, output, stride, hit, damage);
         partial = true;
     } else if (!projected && (hit.tilted() || hit.level)) {
         if (!indexed) {
@@ -340,13 +568,17 @@ void repaint(const Tap *click) {
         output = spare(source);
         glass.draw(source, output, stride, hit);
     }
+    if (drawStart)
+        timing.renderUs = unsigned(esp_timer_get_time() - drawStart);
     xSemaphoreTake(idle, portMAX_DELAY);
     if (applied != brightness && bsp_display_brightness_set(brightness) == ESP_OK)
         applied = brightness;
     if (dirty || wanted != shown) {
         visible = output;
         shown = wanted;
-        Frame job{output, page(), hit, partial, damage};
+        shownHud = ui.hud();
+        Frame job{output, page(), hit, partial, damage, ui.onDial() && !ui.demo() ? timing : DriveTiming{},
+                  digits};
         xQueueSend(frames, &job, portMAX_DELAY);
     } else {
         xSemaphoreGive(idle);
@@ -369,7 +601,8 @@ extern "C" void app_main() {
     frames = xQueueCreate(1, sizeof(Frame));
     idle = xSemaphoreCreateBinary();
     gestures = xQueueCreate(4, sizeof(Tap));
-    ESP_ERROR_CHECK(frames && idle && gestures ? ESP_OK : ESP_ERR_NO_MEM);
+    refresh = xSemaphoreCreateBinary();
+    ESP_ERROR_CHECK(frames && idle && gestures && refresh ? ESP_OK : ESP_ERR_NO_MEM);
     TaskHandle_t display = nullptr;
     ESP_ERROR_CHECK(xTaskCreatePinnedToCore(present, "dial-lcd", 5120, nullptr, 6, &display, 1) == pdPASS
                         ? ESP_OK
@@ -380,7 +613,7 @@ extern "C" void app_main() {
     xSemaphoreGive(idle);
     int light = 75;
     Preferences prefs;
-    startLink(view, light, prefs);
+    startLink(view, light, prefs, wakeDisplay);
     Mount mount = startInertial();
     auto buffer = []() {
         return static_cast<uint16_t *>(heap_caps_aligned_calloc(64, diameter * stride, sizeof(uint16_t),
@@ -398,37 +631,44 @@ extern "C" void app_main() {
 #ifdef HALO_SCANLINE
     ESP_LOGW("dial", "Halo renderer: scanline");
 #endif
-    ESP_LOGW("dial", "v0.8.12 scheduled brightness=%d levels=%d/%d/%d/%d", ui.plan.automatic, ui.plan.percent[0],
-             ui.plan.percent[1], ui.plan.percent[2], ui.plan.percent[3]);
+    ESP_LOGW("dial", "v0.8.24 scheduled brightness=%d levels=%d/%d/%d/%d", ui.plan.automatic,
+             ui.plan.percent[0], ui.plan.percent[1], ui.plan.percent[2], ui.plan.percent[3]);
+    ESP_LOGW("dial", "HUD: BOOT x2, window=%d ms, active=%d", BootButton::doubleClickMs, ui.hud());
     ESP_LOGW("dial", "UI ready, VIN setup available, face slot=%d, engine=%s", ui.face(),
              shelf().at(ui.face()).motion() ? "v2" : "classic");
     // Start the next frame while QSPI is transferring the previous frame.
-    // A pending tap wakes the loop early. No queue of stale frames.
+    // Both input and changed live readings wake the renderer early.
     Tap click{};
     bool touched = false;
     int64_t next = 0;
     unsigned carry = 0;
+    auto waitForInput = [&](TickType_t ticks) {
+        // Drain all queued touches even when binary wake signals coalesce.
+        if (xSemaphoreTake(refresh, uxQueueMessagesWaiting(gestures) ? 0 : ticks) == pdTRUE)
+            next = 0;
+        touched = xQueueReceive(gestures, &click, 0) == pdTRUE;
+    };
     for (;;) {
         auto start = esp_timer_get_time();
         repaint(touched ? &click : nullptr);
         if (ui.asleep()) {
             next = 0;
-            touched = xQueueReceive(gestures, &click, pdMS_TO_TICKS(125)) == pdTRUE;
+            waitForInput(pdMS_TO_TICKS(125));
             continue;
         }
         const bool dialActive = !ui.showingClock() && ui.screen() == Screen::Home;
 #ifdef HALO_SCANLINE
-        const bool fast = dialActive && (ui.face() == haloFace || shelf().at(ui.face()).motion());
+        const bool fast = dialActive && (ui.face() == haloFace || ui.face() == retroFace || ui.digitsOnly() || shelf().at(ui.face()).motion());
 #else
-        const bool fast = dialActive && shelf().at(ui.face()).motion();
+        const bool fast = dialActive && (ui.face() == retroFace || ui.digitsOnly() || shelf().at(ui.face()).motion());
 #endif
-        if (!next || touched || start - next > 50000)
+        if (!next || touched || start - next > (turning ? 12000 : 50000))
             next = start;
-        const unsigned hz = fast && ui.digitsOnly() ? 66 : fast ? 60 : 30;
+        const unsigned hz = turning ? 60 : !fast ? 30 : ui.face() != matrixFace && ui.digitsOnly() ? 66 : 60;
         carry += 1000000 % hz;
         next += 1000000 / hz + carry / hz;
         carry %= hz;
-        const auto wait = std::max<int64_t>(fast && carry ? 0 : 1, (next - esp_timer_get_time() + 500) / 1000);
-        touched = xQueueReceive(gestures, &click, pdMS_TO_TICKS(wait)) == pdTRUE;
+        const auto wait = std::max<int64_t>(turning || (fast && carry) ? 0 : 1, (next - esp_timer_get_time() + 500) / 1000);
+        waitForInput(pdMS_TO_TICKS(wait));
     }
 }
