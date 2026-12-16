@@ -1,0 +1,26 @@
+{
+  "original_solids": 497,
+  "axial_gap_to_vendor_step_mm": {
+    "cap": 0.4,
+    "ring": 3.5,
+    "coil": 2.6,
+    "board": 0.55,
+    "rotation": 0.55
+  },
+  "overlap_mm3": {
+    "cap_ring": 0,
+    "cap_coil": 0,
+    "cap_board": 0,
+    "ring_coil": 0,
+    "ring_board": 0,
+    "coil_board": 0,
+    "shoulder_frame": 0
+  },
+  "raised_lip_to_DXF_mm": 0.438,
+  "overall_mm": 14.55,
+  "battery_removed": true,
+  "ignored": [
+    "Original female thread not supplied",
+    "Adhesive thickness variation, solder, wires, actual printing and service loads"
+  ]
+}

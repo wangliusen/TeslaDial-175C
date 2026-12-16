@@ -1,0 +1,73 @@
+{
+  "support_Z_and_centerline_R_mm": {
+    "0.2": [
+      22.902,
+      27.37
+    ],
+    "0.4": [
+      22.913,
+      27.48
+    ],
+    "0.6": [
+      22.913,
+      27.482
+    ],
+    "0.8": [
+      22.913,
+      27.48
+    ]
+  },
+  "resliced_support_Z_and_R_mm": {
+    "0.2": [
+      22.902,
+      27.374
+    ],
+    "0.4": [
+      22.913,
+      27.487
+    ],
+    "0.6": [
+      22.913,
+      27.479
+    ],
+    "0.8": [
+      22.913,
+      27.487
+    ]
+  },
+  "gcode_sha256": "a76924469532b2546c2bbd88c9bee4455f57b85d8793ae6d881730ba37dfdac4",
+  "tool": "Bambu Studio 02.08.02.61",
+  "test": "sliced previews only",
+  "orientations": {
+    "threads_up": {
+      "grams": 5.136,
+      "seconds": 2566,
+      "warning": "",
+      "facets": 157612
+    },
+    "threads_down": {
+      "grams": 7.008,
+      "seconds": 3110,
+      "warning": "",
+      "facets": 157612
+    },
+    "45_deg": {
+      "grams": 7.829,
+      "seconds": 8050,
+      "warning": "",
+      "facets": 157612
+    },
+    "90_deg": {
+      "grams": 5.549,
+      "seconds": 9759,
+      "warning": "",
+      "facets": 157612
+    },
+    "reopened": {
+      "grams": 5.136,
+      "seconds": 2567,
+      "warning": "",
+      "facets": 157612
+    }
+  }
+}

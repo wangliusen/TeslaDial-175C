@@ -2,7 +2,7 @@
 
 想把车速放在方向盘前，又不想拆车接线。TeslaDial 用一块 **微雪 ESP32-S3-Touch-AMOLED-1.75C** 圆屏，通过低功耗蓝牙（BLE）读取车速、挡位、电量和续航。装车时只需给圆屏供电，数据不走 USB，也不用接入 CAN。没有车也可以先在桌上体验。
 
-[下载 v0.8.24 固件与网页模拟器](https://github.com/wangliusen/TeslaDial-175C/releases/tag/v0.8.24) · [微雪硬件文档](https://docs.waveshare.net/ESP32-S3-Touch-AMOLED-1.75C/) · [反馈问题](https://github.com/wangliusen/TeslaDial-175C/issues)
+[下载 v0.8.24 固件与网页模拟器](https://github.com/wangliusen/TeslaDial-175C/releases/tag/v0.8.24) · [Ø55 磁吸后盖与打印文件](hardware/mag55-r5/) · [微雪硬件文档](https://docs.waveshare.net/ESP32-S3-Touch-AMOLED-1.75C/) · [反馈问题](https://github.com/wangliusen/TeslaDial-175C/issues)
 
 ![夜间车内视角，夏日圆盘和右侧原车屏幕都显示 53 km/h](drive.jpg)
 
@@ -80,6 +80,14 @@
 「屏幕亮度 → 设置时段」按时钟调光。默认从 06:00、08:00、18:00、20:00 起依次为 60%、100%、50%、20%。车辆校时采用北京时间，也可手动校时。没有有效时间时沿用手动亮度。这个版本没有环境光感应或语音调光。
 
 「回正与倾斜 → 数字重力」提供关、轻、标准、强四档。安装方向校正与数字动效可分别设置。**自 v0.8.9 起已移除表盘导入和网页 USB 发送**。网页调色、预览和导出仍可用，已有设备保留原存储时仍能读取旧款式。源码里的历史格式和样例供开发、兼容测试使用。
+
+## Ø55 磁吸后盖 · Mag55 R5
+
+[后盖模型、拓竹 3MF 与安装说明](hardware/mag55-r5/) · [下载完整 CAD 和离线 3D 预览](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r5/Mag55-R5-CAD.zip)
+
+R5 后盖与 Ø55 mm 中框等径，保留 Ø48 mm 螺纹，背面可嵌入外径 55 mm、内径 45 mm、含胶厚 1 mm 的引磁环。模型按移除原电池的无线供电方案设计，已完成试切，实物配合待验证。
+
+[![后盖圆弧收边、引磁环和新旧外径对比](hardware/mag55-r5/Mag55-R5.png)](hardware/mag55-r5/)
 
 ## 下载与刷写
 
