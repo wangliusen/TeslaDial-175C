@@ -1,0 +1,77 @@
+/* All coordinates inside the watch use the actual display diameter. */
+#demoBadge,#settings{position:absolute;inset:0;filter:var(--dimming)}
+#demoBadge{pointer-events:none;top:12%;bottom:auto;text-align:center;font-size:4.6cqw;letter-spacing:.12em;color:#ffcb72}
+#panel.hud ~ #demoBadge{top:auto;bottom:12%;transform:scaleY(-1)}
+#panel.summer ~ #demoBadge{top:auto;bottom:10%}
+#panel.summer.hud ~ #demoBadge{top:10%;bottom:auto}
+#settings{--mint:#69edb4;--slab:#202327;background:#000;text-align:center;font-size:5cqw;touch-action:none}
+.sheet{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:4cqw}
+.sheet h2,.sheet p{margin:0}
+.sheet h2{font-size:6.4cqw;line-height:1.25;font-weight:600}
+.sheet p{font-size:4.65cqw;line-height:1.5;color:#c0c6ce;white-space:pre-line}
+.sheet button{flex:none;min-height:0;height:12.4cqw;border-radius:4cqw;background:var(--slab);padding:0 4cqw;font-size:5.15cqw;font-weight:550}
+.sheet button:active{background:#34393e}
+.sheet .primary{background:var(--mint);min-width:56cqw;color:#081510;font-weight:600}
+.sheet .primary:active{background:#a3ffcf}
+.sheet .back{color:#c2c9d1;background:transparent;font-size:4.85cqw}
+.sheet .row{gap:2cqw}
+.sheet button:disabled,#phone button:disabled{color:#79818b;background:#191c20;cursor:default}
+.sheet svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;pointer-events:none}
+.sheet .checkIcon{color:var(--mint);width:13cqw}
+.menu{gap:3cqw;padding-top:4cqw}
+.menu h2{margin-bottom:2cqw;font-size:7.15cqw}
+.menu .option{width:74cqw;height:16.6cqw;border-radius:5cqw;justify-content:flex-start;gap:4cqw;padding:0 6cqw;font-size:5.9cqw}
+.option svg{width:7.4cqw;color:var(--mint)}
+#demoMode svg{color:#ffcb72}
+.option:after{content:"";width:2.1cqw;height:2.1cqw;border-top:.55cqw solid #969eaa;border-right:.55cqw solid #969eaa;transform:rotate(45deg);margin-left:auto}
+.scan{gap:1.8cqw}
+.scan h2{font-size:5.65cqw}
+.scan .row button,.sheet[data-page=expired] .row button{height:10.4cqw;font-size:4.6cqw}
+.scan .row button:last-child{color:var(--mint)}
+#scanCode{width:52.8cqw;height:52.8cqw;overflow:hidden;padding:0;background:#fff;border-radius:2.2cqw}
+#scanCode svg{width:100%;height:100%;stroke:none}
+#scanHint{font-size:4.35cqw;font-variant-numeric:tabular-nums}
+.manual{gap:1.6cqw;font-variant-numeric:tabular-nums}
+.manual button{padding:0;font-size:4.45cqw;border-radius:2.7cqw}
+.vinHeading{display:flex;align-items:center;gap:3cqw;color:#c0c6ce;font-size:4.6cqw}
+#manualExample{height:8.3cqw;color:var(--mint);background:transparent}
+#manualVin{width:73cqw;line-height:1.15;height:8.1cqw;padding:0;border:0;outline-offset:0;cursor:text;background:#000;text-align:center;font-family:ui-monospace,monospace;font-size:5.45cqw;letter-spacing:0}
+#manualVin::placeholder{font-size:4.6cqw;color:#bbc0c7;font-family:inherit}
+#keysTabs,#vinKeys{display:grid;gap:1.5cqw}
+#keysTabs{grid-template-columns:repeat(3,21.5cqw)}
+#keysTabs button{height:9.3cqw}
+#keysTabs [aria-pressed=true]{background:var(--mint);color:#10221b}
+#vinKeys{grid-template-columns:repeat(4,17.7cqw);grid-template-rows:repeat(3,11.4cqw)}
+#vinKeys button{font-size:6cqw;height:100%;background:#292c30}
+#vinKeys button:active{background:#4a5056}
+#vinKeys button:disabled{color:#939aa3}
+#vinKeys button.shortcut{font-size:4.5cqw;color:var(--mint);background:#152d25}
+.manual .row button{height:10cqw;width:16.4cqw}
+.manual .row .primary{width:21cqw;min-width:0}
+.confirm{gap:2.65cqw;padding-top:2.7cqw}
+.confirm h2{font-size:5.6cqw}
+#tail{font-size:11.6cqw;line-height:1.1;color:var(--mint);letter-spacing:.04em}
+#fullVin{font:5.15cqw/1.3 ui-monospace,monospace;letter-spacing:.04em}
+#pairIcon{width:11cqw;height:11cqw;display:grid;place-items:center;color:var(--mint)}
+#pairIcon svg{display:none;width:100%}
+#pairIcon.card svg{display:block}
+#pairIcon:not(.card):before{content:"";width:8cqw;height:8cqw;border:1cqw solid #253830;border-top-color:var(--mint);border-radius:100%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#pairHint,#pairDone,#linkedVin{font-variant-numeric:tabular-nums}
+#pairDone{white-space:pre-line}
+.linked button{min-width:56cqw}
+#confirmForget{color:#ff918a}
+#phone{width:min(390px,92vw);padding:25px;border:0;border-radius:24px;color:var(--ink);box-shadow:0 20px 80px #0003}
+#phone::backdrop{background:#10151a80}
+#phone .row{color:var(--sub);font-size:14px}
+#phone h2{margin:18px 0 5px;font-size:24px}
+#phone p{margin:0 0 18px;color:var(--sub);font-size:14px}
+#phoneVin{width:100%;padding:14px 10px;border:1px solid #ced3da;border-radius:10px;cursor:text;font:18px ui-monospace,monospace}
+#exampleVin{color:var(--blue);padding:6px 0 6px 6px;flex:none}
+#sendVin,#cancelPhone{width:100%;height:44px;border-radius:12px}
+#sendVin{margin:14px 0 4px;color:#fff;background:#171b20;font-weight:600}
+#phone #sendVin:disabled{color:#8a9097;background:#eef0f3}
+@media(max-height:840px) and (min-width:761px){
+  header{height:60px}main{min-height:calc(100svh - 105px);padding-block:11px 22px}footer{height:45px}
+  .tips>div{min-height:38px}.data{margin:12px 0;padding-block:16px}.tips .keyrow{margin-top:5px}
+}

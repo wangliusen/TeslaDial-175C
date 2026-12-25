@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include "phone_lab.hpp"
 
 namespace dial {
 constexpr int diameter = 466;
@@ -121,6 +122,14 @@ struct Snapshot {
     bool slowing = false;
     BleStatus ble;
     bool retrying = false;
+    PhoneView phone{};
+    int predictedDigit = missing;
+    int dialSpeed() const {
+        return stage == Stage::Live && drive.gear == 'D' && drive.speed > 5 && drive.speed <= 65 &&
+               predictedDigit >= 5 && predictedDigit <= 66 &&
+               predictedDigit >= drive.speed - 2 && predictedDigit <= drive.speed + 2
+            ? predictedDigit : drive.speed;
+    }
     bool operator==(const Snapshot &) const = default;
 };
 struct Readings {
@@ -173,7 +182,7 @@ inline bool exceeds(const Snapshot &s, const Preferences &p) {
 inline bool hot(const Snapshot &s, const Preferences &p) {
     return s.stage == Stage::Live && p.heat && s.drive.gear == 'P' && s.cabin.inside >= p.heat * 10;
 }
-enum class Op : uint8_t { None, Pair, Retry, Stop, Forget, Light, SavePrefs };
+enum class Op : uint8_t { None, Pair, Retry, Stop, Forget, Light, SavePrefs, Interval10, Interval75 };
 struct Request {
     Op op = Op::None;
     char vin[18] = {};

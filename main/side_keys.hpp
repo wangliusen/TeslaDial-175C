@@ -52,29 +52,63 @@ class BootButton {
 // charging settings or the hardware long-press shutdown behavior.
 class PowerButton {
     static constexpr uint8_t enable = 0x41, status = 0x49, mask = 0x08;
-    bool ready_ = false;
+    bool ready_ = false, awaitingLow_ = false;
     int64_t next_ = 0;
 
   public:
+    // 0 idle, 1 confirmed short press, 2 all ones, 3 mismatched flag/ID,
+    // 4 failed clear, 5 read failed, 6 suppressed or initialization error.
+    uint8_t event = 0, raw = 0, again = 0, chip = 0;
     template <typename Bus> bool poll(Bus &bus, int64_t now) {
+        event = raw = again = chip = 0;
         if (now < next_)
             return false;
-        uint8_t value;
+        auto reject = [&](uint8_t why) {
+            event = why;
+            return false;
+        };
         if (!ready_) {
             next_ = now + 2000;
-            if (!bus.read(0x03, value) || value != 0x4a || !bus.read(enable, value) ||
-                !bus.write(status, mask) || (!(value & mask) && !bus.write(enable, value | mask)))
-                return false;
+            uint8_t value = 0;
+            if (!bus.read(0x03, chip)) return reject(5);
+            if (chip != 0x4a) return reject(chip == 0xff ? 2 : 3);
+            if (!bus.read(enable, value)) return reject(5);
+            if (!bus.write(status, mask)) return reject(4);
+            if (!(value & mask) && !bus.write(enable, value | mask)) return reject(6);
             ready_ = true;
             next_ = now + 60;
             return false;
         }
         next_ = now + 60;
-        if (!bus.read(status, value)) {
+        if (!bus.read(status, raw)) {
             next_ = now + 500;
+            return reject(5);
+        }
+        if (raw == 0xff) return reject(2);
+        if (!(raw & mask)) {
+            awaitingLow_ = false;
             return false;
         }
-        return (value & mask) && bus.write(status, mask);
+        // Confirm a latched event independently. Other IRQ bits may change.
+        if (!bus.read(0x03, chip)) return reject(5);
+        if (chip != 0x4a) return reject(chip == 0xff ? 2 : 3);
+        if (!bus.read(status, again)) return reject(5);
+        if (again == 0xff) return reject(2);
+        if (!(again & mask)) return reject(3);
+        if (!bus.write(status, mask)) return reject(4);
+        // A successful write alone cannot prove that a stuck bit cleared.
+        // Require a low flag before rearming. Never publish two toggles
+        // from a single latched event if the readback fails.
+        const bool repeated = awaitingLow_;
+        awaitingLow_ = true;
+        uint8_t after = 0;
+        if (!bus.read(status, after)) return reject(5);
+        if (after == 0xff) return reject(2);
+        if (after & mask) return reject(4);
+        awaitingLow_ = false;
+        if (repeated) return reject(6);
+        event = 1;
+        return true;
     }
     bool ready() const { return ready_; }
 };

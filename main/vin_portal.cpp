@@ -228,7 +228,6 @@ void pollPhone(Ui &ui) {
         return;
     }
     if (!ap.started) {
-        pauseHalo();
         PhoneCode code;
         esp_err_t status = ap.start(code);
         if (status != ESP_OK) {

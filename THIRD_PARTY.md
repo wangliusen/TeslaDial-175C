@@ -14,5 +14,11 @@
 - [Tesla Vehicle Command](https://github.com/teslamotors/vehicle-command) 的 Protobuf 定义由 TeslaBLE 提供。Apache-2.0 原文在 `components/teslable/proto/LICENSE`。
 - [nanopb 0.4.9.3](https://github.com/nanopb/nanopb/tree/93550bb52a6216a7396d0a168a42b3a88223d811) 的运行时源文件和许可位于 `components/teslable/nanopb`。
 - [ESP-IDF v5.5.5](https://github.com/espressif/esp-idf/tree/b774170ff46c393eeb5e495ea37936038d3f4f4f) 及其 Mbed TLS 和 NimBLE 子模块。BSP 为微雪 3.0.1，LVGL 为 9.5.0，zlib 为 1.4.0。组件版本和哈希见 dependencies.lock，主要许可副本收录在 licenses 中。
-- Noto Sans SC Medium，© 2014–2021 Adobe，SIL Open Font License 1.1。像素字形子集由 `tools/font.py` 生成，字库源文件 SHA-256 为 `7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda`。许可见 `tools/NotoSansSC-OFL.txt`。
-- [A3D 0.9.4](https://github.com/0015/a3d)，© 2026 Eric Nam，Apache-2.0。设备端流光、网页 A3D 版和桌面测试使用分块和软件渲染头文件。六份原版头文件、许可原文、署名与上游压缩包校验值见 `third_party/a3d/`。
+- Noto Sans SC Medium，© 2014–2021 Adobe，SIL Open Font License 1.1。像素字形子集由 `tools/fonts.py` 维护，字库源文件 SHA-256 为 `7633f5a016d4dd95e685a69633d818aabc4644c4b08e26bd35b1b30c45ed5dda`。许可见 `tools/NotoSansSC-OFL.txt`。
+- [A3D 0.9.4](https://github.com/0015/a3d)，© 2026 Eric Nam，Apache-2.0。保留原有渲染头文件及静态光晕生成工具，本版夏日圆盘读取静态亮度表。六份原版头文件、许可原文、署名与上游压缩包校验值见 `third_party/a3d/`。
+
+
+## lab8.6 公开版
+
+- 新增的中文界面字形来自 Source Han Sans SC Normal，参见 [SIL Open Font License 1.1](licenses/SourceHanSansSC-OFL.txt)。原有 Noto Sans SC 字形保留原许可。
+- 光环、双轨和螺旋由 `tools/standby.py` 中的几何与光照计算生成。`web/frames.cpp` 复用固件解码器生成静音预览帧。公开版不包含第三方待机视频。

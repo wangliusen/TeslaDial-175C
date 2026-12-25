@@ -1,4 +1,5 @@
 #include "inertial.hpp"
+#include "telemetry.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/i2c_master.h"
 #include "esp_timer.h"
@@ -71,15 +72,24 @@ class Qmi {
         return true;
     }
 };
+// Keep the original display filter independent. Respect standby and
+// run the digit observer in Live even when the logger is unplugged.
+bool labActive() {
+    const int stage=telemetry::stage.load();
+    return (stage==int(Stage::Live) && telemetry::motionQueue) ||
+           (stage!=int(Stage::Standby) && telemetry::queue && usb_serial_jtag_is_connected());
+}
 void collect(void *) {
+    uint32_t imuSeq = 0;
+    int64_t lastLog = -100000;
     // Borrow only the BSP bus. Never reset it or reconfigure touch, power or audio.
     auto bus = bsp_i2c_get_handle();
     Qmi imu;
     Mode mode;
     while (true) {
         xQueuePeek(options, &mode, 0);
-        if (!mode.active || !imu.open(bus)) {
-            vTaskDelay(pdMS_TO_TICKS(mode.active ? 3000 : 100));
+        if (!(mode.active || labActive()) || !imu.open(bus)) {
+            vTaskDelay(pdMS_TO_TICKS((mode.active || labActive()) ? 3000 : 100));
             continue;
         }
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -89,15 +99,31 @@ void collect(void *) {
         for (;;) {
             auto old = mode.bias;
             xQueuePeek(options, &mode, 0);
-            if (!mode.active)
+            if (!(mode.active || labActive()))
                 break;
             if (old != mode.bias)
                 filter = MotionFilter(mode.bias);
             ImuSample raw{};
             if (imu.poll(raw)) {
                 last = raw.ms;
+                const int64_t sampled = esp_timer_get_time();
+                if (sampled-lastLog >= 16000 && labActive()) {
+                    lastLog = sampled;
+                    ++imuSeq;
+                    if (telemetry::motionQueue && telemetry::stage.load()==int(Stage::Live)) {
+                        const telemetry::MotionInput m{sampled,raw.accel.x,raw.accel.y,raw.accel.z,
+                                                       raw.gyro.x,raw.gyro.y,raw.gyro.z};
+                        xQueueSend(telemetry::motionQueue,&m,0);
+                    }
+                    // The IMU never consumes the slots reserved for BLE and DMA.
+                    // QMI register values are exact powers-of-two scaled int16s.
+                    if (telemetry::queue && uxQueueMessagesWaiting(telemetry::queue) < 8)
+                        telemetry::post({'I',imuSeq,sampled,
+                            int(raw.accel.x*8192),int(raw.accel.y*8192),int(raw.accel.z*8192),
+                            int(raw.gyro.x*32),int(raw.gyro.y*32),int(raw.gyro.z*32)});
+                }
                 auto out = filter.step(raw, mode.moving);
-                if (out.ms >= 0)
+                if (mode.active && out.ms >= 0)
                     xQueueOverwrite(readings, &out);
             }
             if (esp_timer_get_time() / 1000 - last > 500)

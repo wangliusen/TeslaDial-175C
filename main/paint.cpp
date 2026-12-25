@@ -1,6 +1,5 @@
 #include "paint.hpp"
 #include "panel.hpp"
-#include "speed_face.hpp"
 #include <cmath>
 #include <cassert>
 #include <iterator>
@@ -147,114 +146,7 @@ static int labelStart(int cx, const std::string &s, int size, int gap) {
 static constexpr int baseline(int cy, int size) {
     return cy + int(size * .374f + .5f);
 }
-namespace speed {
-namespace {
-constexpr int base = baseline(cy, font) - top;
-// A 4-bit pair yields two RGB565 pixels in display order, including the
-// same antialiased edge values as Paint::label on a black background.
-constexpr auto pairs = [] {
-    std::array<uint32_t, 256> table{};
-    for (unsigned i = 0; i < 256; ++i) {
-        uint32_t a = __builtin_bswap16(blend(0, 0xffff, i >> 4));
-        uint32_t b = __builtin_bswap16(blend(0, 0xffff, i & 15));
-        table[i] = a | (b << 16);
-    }
-    return table;
-}();
-template <unsigned digit>
-constexpr auto mask = [] {
-    constexpr auto g = lookup(font, '0' + digit);
-    static_assert(g.advance == advance && g.x <= 0 && g.w + g.x >= advance && !(g.x & 1) && !(g.w & 1));
-    static_assert(base + g.y >= 0 && base + g.y + g.h <= rows * block);
-    std::array<Band, rows> table{};
-    for (int y = 0; y < rows; ++y) {
-        for (int x = 0; x < columns; ++x) {
-            int any = 0, all = 255;
-            for (int j = 0; j < block; ++j) {
-                int v = y * block + j - base - g.y;
-                if (v < 0 || v >= g.h) {
-                    all = 0;
-                    continue;
-                }
-                const auto *row = pixels + g.offset + (v * g.w + x * block - g.x) / 2;
-                for (int i = 0; i < block / 2; ++i) {
-                    any |= row[i];
-                    all &= row[i];
-                }
-            }
-            if (any)
-                table[y].occupied |= 1 << x;
-            if (all == 255)
-                table[y].solid |= 1 << x;
-        }
-    }
-    return table;
-}();
-constexpr const Band *masks[] = {mask<0>.data(), mask<1>.data(), mask<2>.data(), mask<3>.data(),
-                                 mask<4>.data(), mask<5>.data(), mask<6>.data(), mask<7>.data(),
-                                 mask<8>.data(), mask<9>.data()};
-constexpr auto *zero = &lookup(font, '0');
-static_assert(&lookup(font, '9') == zero + 9);
-} // namespace
-const Band *bands(unsigned digit) {
-    return masks[digit];
-}
-
-void Window::paint(uint16_t *dst) const {
-    const int down = hud ? -w : w;
-    const bool side = level == 900 || level == -900;
-    const int width = side ? h : w;
-    const int height = side ? w : h;
-    int origin = hud ? (h - 1) * w : 0, dx = 1, dy = down;
-    if (level == 900) {
-        origin += w - 1;
-        dx = down;
-        dy = -1;
-    } else if (level == -900) {
-        origin += (h - 1) * down;
-        dx = -down;
-        dy = 1;
-    } else if (level == 1800 || level == -1800) {
-        origin += (h - 1) * down + w - 1;
-        dx = -1;
-        dy = -down;
-    }
-    // Clear old side margins and tracking only when the digit count changes.
-    if (width > advance)
-        std::memset(dst, 0, w * h * sizeof(*dst));
-    for (int k = 0; k < value.count; ++k) {
-        const int start = value.position(k) - left;
-        const int first = std::max(0, start), end = std::min(width, start + advance);
-        if (end <= first)
-            continue;
-        const auto &g = zero[value.glyph[k]];
-        for (int j = 0; j < height; ++j) {
-            const int v = row + j - base - g.y;
-            const int offset = origin + j * dy + first * dx;
-            if (v < 0 || v >= g.h) {
-                for (int i = 0; i < end - first; ++i)
-                    dst[offset + i * dx] = 0;
-                continue;
-            }
-            const auto *src = pixels + g.offset + (v * g.w + first - start - g.x) / 2;
-            if (dx == 1) {
-                for (int i = 0; i < end - first; i += 2) {
-                    const auto pair = pairs[*src++];
-                    std::memcpy(dst + offset + i, &pair, sizeof(pair));
-                }
-            } else {
-                for (int i = 0; i < end - first; i += 2) {
-                    const auto pair = pairs[*src++];
-                    dst[offset + i * dx] = uint16_t(pair);
-                    dst[offset + (i + 1) * dx] = uint16_t(pair >> 16);
-                }
-            }
-        }
-    }
-}
-} // namespace speed
-
-// The upright Jade speed label is alone on a black band. Erase the union
+// The speed label occupies a separate black band. Erase the union
 // of the old and new glyph bounds, including changes in centering at 9/10
 // and 99/100. Negative tracking can put a neighbor inside that rectangle.
 void Paint::replaceNumber(int cx, int cy, const std::string &before, int oldSize, const std::string &after,
@@ -325,6 +217,37 @@ void Paint::label(int cx, int cy, const std::string &s, int size, uint16_t color
             }
         }
         x += g.advance + gap;
+    }
+}
+} // namespace dial
+
+namespace dial {
+// Scale the original 4-bit ink mask directly. X coordinates are cached per glyph
+// so the inner loop has no divide or floating-point conversion.
+void Paint::scaled(int cx,int cy,const std::string &s,int source,int size,uint16_t color,int track){
+    if(size==source){label(cx,cy,s,size,color,track);return;}
+    const int start=labelStart(0,s,source,track);
+    int pen=start;
+    for(auto ch:s){
+        const auto &g=lookup(source,ch);
+        const int left=cx+(pen+g.x)*size/source;
+        const int top=cy+(baseline(0,source)+g.y)*size/source;
+        const int w=(g.w*size+source/2)/source,h=(g.h*size+source/2)/source;
+        pen+=g.advance+track;
+        if(!g.w||!g.h||w<=0||h<=0||w>320)continue;
+        const auto *bits=pixels+g.offset;
+        uint16_t map[320];
+        for(int x=0;x<w;x++)map[x]=(2*x+1)*g.w/(2*w);
+        for(int j=0;j<h;j++){
+            if(unsigned(top+j)>=466)continue;
+            auto *row=buf+(top+j)*stride;
+            const int k=(2*j+1)*g.h/(2*h)*g.w;
+            for(int i=std::max(-left,0);i<std::min(w,466-left);i++){
+                int o=k+map[i];
+                int a=o%2?bits[o/2]&15:bits[o/2]>>4;
+                if(a)row[left+i]=blend(row[left+i],color,a);
+            }
+        }
     }
 }
 } // namespace dial

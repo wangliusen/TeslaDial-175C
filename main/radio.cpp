@@ -1,4 +1,8 @@
 #include "radio.hpp"
+#include "gap67.hpp"
+#include "recovery71.hpp"
+#include "esp_bt.h"
+#include "telemetry.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -18,6 +22,8 @@
 
 namespace dial {
 namespace {
+portMUX_TYPE gapLock=portMUX_INITIALIZER_UNLOCKED;
+Gap67 gapTrace;
 constexpr ble_uuid128_t teslaUuid(uint8_t last) {
     return {{BLE_UUID_TYPE_128},
             {0x1e, 0xb9, 0xf8, 0xeb, 0x0c, 0x96, 0x88, 0x9b, 0xf0, 0x43, 0xd1, 0xb2, last, 0x02, 0x00, 0x00}};
@@ -42,13 +48,16 @@ enum class Kind {
     Fragment,
     Error
 };
+static_assert(CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU<=BLE_ATT_MTU_MAX);
+static_assert(BlePollTiming::maxValue==BLE_ATT_ATTR_MAX_LEN);
 struct Msg {
     Kind kind;
     void *tag;
     uint16_t a = 0, b = 0;
     uint8_t prop = 0, which = 0;
     ble_addr_t addr{};
-    uint8_t bytes[247]{};
+    uint8_t bytes[BlePollTiming::maxValue]{};
+    int64_t arrived = -1;
 };
 QueueHandle_t inbox = nullptr;
 std::atomic_bool ready{false}, dropped{false};
@@ -56,8 +65,10 @@ std::atomic_int resetReason{0};
 std::atomic<TaskHandle_t> owner{nullptr};
 uint8_t ownAddress = 0;
 void sendEvent(const Msg &m) {
-    if (xQueueSend(inbox, &m, 0) != pdTRUE && m.kind != Kind::Advert)
+    if (xQueueSend(inbox, &m, 0) != pdTRUE && m.kind != Kind::Advert) {
+        ++diag69::inboxDrops;
         dropped = true;
+    }
     if (auto listener = owner.load())
         xTaskNotifyGive(listener);
 }
@@ -124,10 +135,17 @@ int gap(ble_gap_event *e, void *tag) {
         } else
             m.a = e->connect.status;
         break;
-    case BLE_GAP_EVENT_DISCONNECT:
+    case BLE_GAP_EVENT_DISCONNECT: {
+        const auto stamp=esp_timer_get_time();
+        const auto &c=e->disconnect.conn;
+        portENTER_CRITICAL(&gapLock);
+        gapTrace.capture(reinterpret_cast<uintptr_t>(tag),stamp,e->disconnect.reason,
+                         c.conn_itvl,c.conn_latency,c.supervision_timeout);
+        portEXIT_CRITICAL(&gapLock);
         m.kind = Kind::Closed;
         m.a = e->disconnect.reason;
         break;
+    }
     case BLE_GAP_EVENT_CONN_UPDATE:
         m.kind = Kind::Interval;
         m.a = e->conn_update.status;
@@ -142,8 +160,10 @@ int gap(ble_gap_event *e, void *tag) {
         unsigned length = OS_MBUF_PKTLEN(n.om);
         if (length > 0 && length <= sizeof(m.bytes) && !os_mbuf_copydata(n.om, 0, length, m.bytes)) {
             m.kind = Kind::Fragment;
+            m.arrived = esp_timer_get_time();
             m.a = n.attr_handle;
             m.b = uint16_t(length);
+            m.prop = n.indication ? 2 : 1; // observed, not inferred from CCCD
         } else
             m.a = BLE_HS_EBADDATA;
     } break;
@@ -192,7 +212,10 @@ int subCb(uint16_t, const ble_gatt_error *err, ble_gatt_attr *, void *tag) {
     return 0;
 }
 int writeCb(uint16_t, const ble_gatt_error *err, ble_gatt_attr *, void *tag) {
-    sendEvent({err->status ? Kind::Error : Kind::Written, tag, uint16_t(err->status)});
+    const int64_t when = esp_timer_get_time();
+    Msg event{err->status ? Kind::Error : Kind::Written, tag, uint16_t(err->status)};
+    event.arrived = when;
+    sendEvent(event);
     return 0;
 }
 void host(void *) {
@@ -208,6 +231,7 @@ void resetHost(int reason) {
 }
 } // namespace
 
+unsigned Radio::inboxDepth() const { return inbox ? uxQueueMessagesWaiting(inbox) : 0; }
 bool Radio::init() {
     inbox = xQueueCreate(32, sizeof(Msg));
     if (!inbox || nimble_port_init() != ESP_OK)
@@ -225,7 +249,7 @@ void Radio::wait(unsigned ms) {
     // instead of sleeping through the next connection event.
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ms));
 }
-bool Radio::start(const std::string &name, bool skipMtu) {
+bool Radio::start(const std::string &name, bool skipMtu, bool resume) {
     owner = xTaskGetCurrentTaskHandle();
     status_ = {BleStep::Scan};
     skipMtu_ = skipMtu;
@@ -233,13 +257,13 @@ bool Radio::start(const std::string &name, bool skipMtu) {
         status_.code = !synced() ? BLE_HS_ENOTSYNCED : BLE_HS_EINVAL;
         return false;
     }
+    portENTER_CRITICAL(&gapLock);
+    gapTrace.begin(generation_);
+    portEXIT_CRITICAL(&gapLock);
     target_ = name;
+    resume_ = resume;
     ble_gap_disc_params p{};
-    p.itvl = 0x60;
-    p.window = 0x40; // active scan, including scan responses
-    p.passive = 0;
-    // The same address may change from non-connectable to connectable.
-    p.filter_duplicates = 0;
+    recovery71::discovery(p,resume_);
     if (int rc = ble_gap_disc(ownAddress, 15000, &p, gap, tag())) {
         status_.code = rc;
         return false;
@@ -247,20 +271,35 @@ bool Radio::start(const std::string &name, bool skipMtu) {
     phase_ = Phase::Scan;
     return true;
 }
+void Radio::describeGap(uintptr_t tag,int64_t failed,uint32_t *out) const {
+    portENTER_CRITICAL(&gapLock);
+    const auto snapshot=gapTrace;
+    portEXIT_CRITICAL(&gapLock);
+    snapshot.describe(tag,failed,esp_timer_get_time(),out);
+}
 void Radio::close() {
-    generation_++;
+    powerDriving_=restorePower_=resume_=fallback_=false;
+    startInterval_=0;
+    lastFragmentUs=-1;
+    pollClock = {};
+    const auto closingTag=generation_++;
     if (synced()) {
         if (phase_ == Phase::Scan)
             ble_gap_disc_cancel();
         if (phase_ == Phase::Connecting)
             ble_gap_conn_cancel();
-        if (connection_ != 0xffff)
-            ble_gap_terminate(connection_, BLE_ERR_REM_USER_CONN_TERM);
+        if (connection_ != 0xffff) {
+            const auto stamp=esp_timer_get_time();
+            const int rc=ble_gap_terminate(connection_, BLE_ERR_REM_USER_CONN_TERM);
+            portENTER_CRITICAL(&gapLock);
+            gapTrace.closing(closingTag,stamp,rc);
+            portEXIT_CRITICAL(&gapLock);
+        }
     }
     phase_ = Phase::Idle;
     connection_ = 0xffff;
     low_ = high_ = writeAt_ = readAt_ = readEnd_ = cccd_ = 0;
-    subscription_ = 0;
+    subscription_ = rxCaps_ = 0;
     tuning_ = {};
     status_ = {};
     payload_ = 20;
@@ -282,8 +321,26 @@ Event Radio::activate(uint16_t mtu) {
         return fault(rc, true);
     phase_ = Phase::Active;
     status_ = {BleStep::Link};
-    payload_ = mtu >= 23 ? std::min<uint16_t>(mtu, 247) - 3 : 20;
+    payload_ = BlePollTiming::txLimit(mtu);
     return Event::Ready;
+}
+// A single local TX step on an authenticated driving connection. Do not
+// modify default power, scanning, advertising, initiation or the peer.
+void Radio::drivingPower(bool driving) {
+    if (phase_!=Phase::Active || powerDriving_==driving) return;
+    powerDriving_=driving;
+    const bool restore=restorePower_;
+    restorePower_=false;
+    if ((!driving && !restore) || ble_gap_conn_find(connection_,nullptr)) return;
+    constexpr auto type=ESP_BLE_ENHANCED_PWR_TYPE_CONN;
+    const auto before=esp_ble_tx_power_get_enhanced(type,connection_);
+    if (driving ? before!=ESP_PWR_LVL_P9 : before!=ESP_PWR_LVL_P12) return;
+    const auto desired=driving ? ESP_PWR_LVL_P12 : ESP_PWR_LVL_P9;
+    const auto result=esp_ble_tx_power_set_enhanced(type,connection_,desired);
+    const auto after=esp_ble_tx_power_get_enhanced(type,connection_);
+    restorePower_=driving && (result==ESP_OK || after==desired);
+    ESP_LOGW("dial-rate","drive=%d tx_index=%d desired=%d result=%d readback=%d",
+             int(driving),int(before),int(desired),int(result),int(after));
 }
 void Radio::tuneForDriving(bool driving, int64_t now) {
     if (phase_ != Phase::Active)
@@ -305,17 +362,38 @@ void Radio::tuneForDriving(bool driving, int64_t now) {
     if (ble_gap_conn_find(connection_, &conn))
         return;
     int result = 0;
-    const uint16_t low = driving ? 6 : 12, high = driving ? 8 : 16;
-    if (conn.conn_itvl > high || (wasFast && !driving && conn.conn_itvl < low) || conn.conn_latency) {
+    const auto desired=recovery71::timing(driving,allowShort_,fallback_);
+    if (desired.needsUpdate(conn.conn_itvl,conn.conn_latency,conn.supervision_timeout,driving,wasFast)) {
         ble_gap_upd_params p{};
-        p.itvl_min = low;
-        p.itvl_max = high;
+        p.itvl_min = desired.low;
+        p.itvl_max = desired.high;
         p.latency = 0;
-        p.supervision_timeout = std::max<uint16_t>(200, conn.supervision_timeout);
+        p.supervision_timeout = std::max<uint16_t>(desired.timeout, conn.supervision_timeout);
         result = ble_gap_update_params(connection_, &p);
     }
     ESP_LOGW("dial-rate", "payload=%u interval_us=%u latency=%u target_us=%u update=%d", unsigned(payload_),
-             unsigned(conn.conn_itvl) * 1250, unsigned(conn.conn_latency), unsigned(high) * 1250, result);
+             unsigned(conn.conn_itvl) * 1250, unsigned(conn.conn_latency), unsigned(desired.high) * 1250, result);
+}
+uint16_t Radio::currentInterval() const {
+    ble_gap_conn_desc conn{};
+    if (phase_!=Phase::Active || ble_gap_conn_find(connection_,&conn) || conn.conn_latency)
+        return 0;
+    return conn.conn_itvl;
+}
+void Radio::tryShortInterval(IntervalTrial &trial,int64_t now,bool live,bool fresh,char gear) {
+    if (fallback_ || !allowShort_ || phase_!=Phase::Active || !tuning_.fast || now<tuning_.next || writing() ||
+        !trial.keeper.eligible(now,live,fresh,gear,startInterval_)) return;
+    ble_gap_conn_desc conn{};
+    if (ble_gap_conn_find(connection_,&conn) || conn.conn_latency ||
+        !trial.keeper.eligible(now,live,fresh,gear,conn.conn_itvl)) return;
+    ble_gap_upd_params p{};
+    p.itvl_min=p.itvl_max=IntervalTrial::target;
+    p.latency=0;
+    p.supervision_timeout=std::max<uint16_t>(recovery71::fallbackTimeout,conn.supervision_timeout);
+    const int rc=ble_gap_update_params(connection_,&p);
+    trial.keeper.record(now,rc==0);
+    tuning_.next=now+1200;
+    ESP_LOGW("dial-rate","trial_interval_us=7500 submit=%d",rc);
 }
 bool Radio::fragment() {
     status_ = {BleStep::Write};
@@ -324,10 +402,13 @@ bool Radio::fragment() {
         return false;
     }
     size_t n = std::min<size_t>(payload_, packet_.size() - sent_);
+    const auto submittedUs=esp_timer_get_time();
     if (int rc = ble_gattc_write_flat(connection_, writeAt_, packet_.data() + sent_, n, writeCb, tag())) {
         fault(rc);
         return false;
     }
+    pollClock.submit(submittedUs,int(n),int(payload_),sent_==0);
+    diag69::trace.submitted(submittedUs);
     sent_ += n;
     txStarted_ = esp_timer_get_time();
     return true;
@@ -355,8 +436,6 @@ Event Radio::poll(std::vector<uint8_t> &data) {
     }
     if (status_.step == BleStep::Write && status_.code)
         return Event::Fault;
-    if (writing() && esp_timer_get_time() - txStarted_ > 2500000)
-        return fault(BLE_HS_ETIMEOUT);
     Msg m{};
     while (xQueueReceive(inbox, &m, 0) == pdTRUE) {
         if (tag() != m.tag || phase_ == Phase::Idle) {
@@ -366,7 +445,7 @@ Event Radio::poll(std::vector<uint8_t> &data) {
         }
         int rc = 0;
         switch (m.kind) {
-        case Kind::Advert:
+        case Kind::Advert: {
             if (phase_ != Phase::Scan || std::memcmp(m.bytes, target_.data(), 18))
                 continue;
             if (!m.prop) {
@@ -379,9 +458,17 @@ Event Radio::poll(std::vector<uint8_t> &data) {
                 return fault(rc);
             status_ = {BleStep::Connect};
             phase_ = Phase::Connecting;
-            if ((rc = ble_gap_connect(ownAddress, &m.addr, 9000, nullptr, gap, tag())))
+            ble_gap_conn_params params{};
+            if (resume_) {
+                recovery71::handshake(params);
+                params.min_ce_len=BLE_GAP_INITIAL_CONN_MIN_CE_LEN;
+                params.max_ce_len=BLE_GAP_INITIAL_CONN_MAX_CE_LEN;
+            }
+            // The existing handshake retry uses standard parameters again.
+            if ((rc = ble_gap_connect(ownAddress, &m.addr, 9000, resume_ ? &params : nullptr, gap, tag())))
                 return fault(rc);
             return Event::Found;
+        }
         case Kind::ScanEnd:
             if (phase_ == Phase::Scan) {
                 if (m.a || status_.step == BleStep::Unavailable)
@@ -390,6 +477,7 @@ Event Radio::poll(std::vector<uint8_t> &data) {
             }
             break;
         case Kind::Connected:
+            diag69::trace.mark(11,esp_timer_get_time());
             connection_ = m.a;
             phase_ = Phase::Discover;
             status_ = {BleStep::Service};
@@ -398,10 +486,11 @@ Event Radio::poll(std::vector<uint8_t> &data) {
             rc = ble_gattc_disc_all_svcs(connection_, serviceCb, tag());
             break;
         case Kind::Interval: {
+            if (!m.a) startInterval_=0; // a parameter change during a request has no single interval
             ble_gap_conn_desc conn{};
             if (!ble_gap_conn_find(connection_, &conn))
-                ESP_LOGW("dial-rate", "interval_us=%u latency=%u result=%u", unsigned(conn.conn_itvl) * 1250,
-                         unsigned(conn.conn_latency), unsigned(m.a));
+                ESP_LOGW("dial-rate", "interval_us=%u latency=%u result=%u timeout_ms=%u", unsigned(conn.conn_itvl) * 1250,
+                         unsigned(conn.conn_latency), unsigned(m.a), unsigned(conn.supervision_timeout)*10);
             break;
         }
         case Kind::Length:
@@ -415,6 +504,7 @@ Event Radio::poll(std::vector<uint8_t> &data) {
             if (!low_ || high_ < low_)
                 return fault(BLE_HS_ENOENT);
             status_ = {BleStep::Characteristics};
+            diag69::trace.mark(12,esp_timer_get_time());
             rc = ble_gattc_disc_all_chrs(connection_, low_, high_, charCb, tag());
             break;
         case Kind::Character:
@@ -424,6 +514,8 @@ Event Radio::poll(std::vector<uint8_t> &data) {
                 writeAt_ = m.a;
             if (m.which == 2) {
                 readAt_ = m.a;
+                rxCaps_=((m.prop & BLE_GATT_CHR_F_NOTIFY)?1:0) |
+                        ((m.prop & BLE_GATT_CHR_F_INDICATE)?2:0);
                 readEnd_ = high_;
                 subscription_ = (m.prop & BLE_GATT_CHR_F_INDICATE) ? 2
                                 : (m.prop & BLE_GATT_CHR_F_NOTIFY) ? 1
@@ -447,6 +539,7 @@ Event Radio::poll(std::vector<uint8_t> &data) {
             rc = ble_gattc_write_flat(connection_, cccd_, value, 2, subCb, tag());
         } break;
         case Kind::Subscribed:
+            diag69::trace.mark(13,esp_timer_get_time());
             // Subscribe first. A larger MTU is optional, never a prerequisite
             // for connecting. A discovery retry alone is no reason to
             // permanently limit encrypted requests to 20-byte writes.
@@ -464,16 +557,26 @@ Event Radio::poll(std::vector<uint8_t> &data) {
                 return fault(m.a);
             return activate(m.a ? ble_att_mtu(connection_) : m.b);
         case Kind::Written:
+            diag69::trace.acked(esp_timer_get_time());
             if (sent_ < packet_.size()) {
                 if (!fragment())
                     return Event::Fault;
             } else {
+                if (pollClock.ack(m.arrived))
+                    telemetry::post({'B',pollClock.seq,pollClock.request,pollClock.firstWrite,
+                                     pollClock.lastAck,pollClock.txBytes,pollClock.txCount,pollClock.payload,0});
                 packet_.clear();
                 status_ = {BleStep::Link};
             }
             break;
         case Kind::Fragment:
             if (m.a == readAt_ && phase_ == Phase::Active) {
+                const unsigned negotiated=ble_att_mtu(connection_);
+                if (!negotiated) return fault(BLE_HS_ENOTCONN);
+                if (!BlePollTiming::validRx(negotiated,m.b)) return fault(BLE_HS_EBADDATA);
+                lastFragmentUs = m.arrived;
+                diag69::trace.received(esp_timer_get_time());
+                pollClock.notify(m.arrived,m.bytes,m.b,negotiated,m.prop,rxCaps_);
                 data.assign(m.bytes, m.bytes + m.b);
                 return Event::Data;
             }
@@ -487,6 +590,11 @@ Event Radio::poll(std::vector<uint8_t> &data) {
         if (rc)
             return fault(rc);
     }
+    // Consume pending acknowledgements / close events first. A local
+    // watchdog must not preempt the 2.5 s supervision event on recovery.
+    const int64_t maxWriteUs=(powerDriving_ || fallback_ || resume_) ? 3100000 : 2500000;
+    if (writing() && esp_timer_get_time()-txStarted_>maxWriteUs)
+        return fault(BLE_HS_ETIMEOUT);
     return Event::None;
 }
 } // namespace dial

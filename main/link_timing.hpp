@@ -32,6 +32,9 @@ struct LinkTuning {
 struct DriveTiming {
     int64_t sent = -1, received = -1;
     unsigned renderUs = 0;
+    unsigned sample = 0;
+    int64_t drawUs = -1;
+    int rawDigit = -1, digit = -1, gear = 0;
 };
 
 struct DisplayStats {

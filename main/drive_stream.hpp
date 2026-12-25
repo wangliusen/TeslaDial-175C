@@ -7,6 +7,7 @@ struct DriveStream {
     static constexpr int activeMs = 50, probeMs = 100, parkedMs = 450, staleMs = 1500;
     int64_t next = 0, sent = -1, received = -1, lastCarTime = -1, changed = -1;
     Drive value{};
+    unsigned consecutive = 0;
     bool due(int64_t now, bool busy) const { return !busy && now >= next; }
     bool parked() const { return value.gear == 'P' && value.speed <= 0; }
     int interval(int64_t now) const {
@@ -33,6 +34,9 @@ struct DriveStream {
             lastCarTime = carTime;
         if (!fresh(now) || value.gear != sample.gear || value.speed != sample.speed)
             changed = now;
+        const bool valid=sample.speed>=0 && sample.speed<=280;
+        const bool close=fresh(now) && now>received && now-received<=400 && value.gear==sample.gear;
+        consecutive=valid ? (close ? std::min(3u,consecutive+1) : 1u) : 0u;
         value = sample;
         received = now;
         if (sent >= 0)
@@ -42,31 +46,49 @@ struct DriveStream {
     Drive visible(int64_t now) const { return fresh(now) ? value : Drive{}; }
 };
 
-// Request both values with the next valid drive poll. If either is absent,
-// allow one short passive charge-only read after a fresh drive reply.
+// Reserve one independent, passive query immediately after a valid reply.
+// This never changes the age or timestamp of the last measured speed.
 struct BatteryStream {
-    static constexpr int refreshMs = 15000, retryMs = 2000, staleMs = 60000;
-    int64_t next = 0, retryAt = -1, socAt = -1, rangeAt = -1;
+    static constexpr int refreshMs=15000, retryMs=2000, staleMs=60000;
+    static constexpr int movingRefreshMs=25000, movingRetryMs=5000;
+    int64_t next=0, retryAt=-1, started=-1, socAt=-1, rangeAt=-1;
+    bool lastMoving=false;
     Energy value{};
-    bool include(int64_t now, bool driveFresh) {
-        if (!driveFresh || now < next)
-            return false;
-        next = now + refreshMs;
-        retryAt = now + retryMs;
-        return true;
+    void interrupted() {
+        // Same car only. Keep field ages, discard unfinished attempts.
+        retryAt=started=-1;
+        lastMoving=false;
+        next=socAt>=0 && rangeAt>=0 ? std::min(socAt,rangeAt)+refreshMs : 0;
     }
-    bool recover(int64_t now, int64_t lastDrive, int64_t lastChange = -1) {
-        // Only a new drive reply can open a recovery slot. Never delay a
-        // fresh sample by attaching a retry to a stalled or expired stream.
-        if (retryAt < 0 || now < retryAt || now >= next || lastDrive < retryAt ||
-            lastDrive > now || now - lastDrive > 100)
-            return false;
-        // Prefer a moment of steady speed for the standalone battery retry.
-        // Still allow it after two extra seconds of continuous speed changes.
-        if (lastChange >= 0 && now - lastChange < 350 && now - retryAt < 2000)
-            return false;
-        retryAt = -1;
-        return true;
+    int start(int64_t now, const DriveStream &d, bool driving, bool smallMtu) {
+        if (!d.fresh(now) || d.received<=started) return 0;
+        int window=0;
+        if (!driving) {
+            // P alone can authorize a passive read, never a parked control.
+            if (d.value.gear!='P' || now-d.received>100 ||
+                !(d.value.speed==missing || (d.value.speed==0 && d.value.exactZero))) return 0;
+            window=smallMtu ? 1300 : 1050;
+        } else {
+            // Leave reverse, gear changes and unstable links to the speed poll.
+            if (d.value.gear!='D' || d.value.speed<0 || d.value.speed>280 ||
+                d.consecutive<3 || now-d.received>25 || now-d.changed<350 ||
+                d.sent<0 || d.sent>d.received || now-d.sent>300) return 0;
+            // Budget for a subsequent drive read and BLE write overhead.
+            // A new drive request runs as soon as this slot finishes.
+            window=std::min(350,535-int(now-d.sent));
+        }
+        // A failed moving read must not lock out the longer P window.
+        const bool parkedAgain=!driving && lastMoving && (socAt<started || rangeAt<started);
+        if (!parkedAgain && d.received<next) {
+            if (retryAt<0 || d.received<retryAt) return 0;
+            retryAt=-1;
+        } else {
+            next=now+(driving ? movingRefreshMs : refreshMs);
+            retryAt=now+(driving ? movingRetryMs : retryMs);
+        }
+        lastMoving=driving;
+        started=now;
+        return window;
     }
     bool accept(const Energy &sample, int64_t now) {
         bool updated = false;
@@ -80,10 +102,8 @@ struct BatteryStream {
             rangeAt = now;
             updated = true;
         }
-        // Only fields received in this poll cycle cancel the follow-up.
-        // Cached values remain visible, but must not mask a missing refresh.
-        if (retryAt >= 0 && socAt >= retryAt - retryMs && rangeAt >= retryAt - retryMs)
-            retryAt = -1;
+        // A cached half from an earlier cycle cannot cancel a partial retry.
+        if (retryAt>=0 && socAt>=started && rangeAt>=started) retryAt=-1;
         return updated;
     }
     Energy visible(int64_t now) const {

@@ -1,0 +1,2 @@
+809ceca9cfae2016df7d1cfa54ccb96dc0a40fa8a188a4cea41441c52dd552b4  TeslaDial-175C-full-0x0.bin
+79bb233ba63768da931199501691bfc959db7ff77f7bfdd3c2df7c22e99ae6f4  TeslaDial-175C-app-0x10000.bin

@@ -24,8 +24,8 @@ def check(value, desc):
 project = json.loads((build/'project_description.json').read_text())
 version = project['project_version']
 check(project['project_name'] == 'TeslaDial175C' and project['target'] == 'esp32s3', 'project')
-check(re.fullmatch(r'\d+\.\d+\.\d+', version), 'version')
-prefix = f'TeslaDial-175C-v{version}'
+check(version == "0.8.24-lab8.6-public", 'version')
+prefix = 'TeslaDial-175C'
 app = build/'TeslaDial175C.bin'
 boot = build/'bootloader/bootloader.bin'
 parts = build/'partition_table/partition-table.bin'
@@ -50,8 +50,7 @@ check(raw[0x9000:0x10000]==bytes([255])*0x7000,'NVS padding')
 check(len(raw)==app.stat().st_size+0x10000,'image length')
 images = [merged]
 if not full_only:
-    (dest/'upgrade').mkdir(exist_ok=True)
-    upgrade=dest/'upgrade'/(prefix+'-app-0x10000.bin')
+    upgrade=dest/(prefix+'-app-0x10000.bin')
     shutil.copyfile(app,upgrade)
     images.append(upgrade)
 digest=lambda p: hashlib.sha256(p.read_bytes()).hexdigest()

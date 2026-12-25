@@ -1,0 +1,70 @@
+<div id="settings" role="group" aria-label="仪表设置" hidden>
+  <div data-page="menu" class="sheet menu">
+    <h2>设置</h2>
+    <button id="demoMode" class="option">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.4"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>
+      <span>演示模式</span>
+    </button>
+    <button id="pairVehicle" class="option">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 10 2-5h12l2 5m-17 7v-5l1-2h16l1 2v5H3zm2 0v2m14-2v2M6 13.5h2m8 0h2"/></svg>
+      <span>配对车辆</span>
+    </button>
+    <button class="back" data-action="close">返回表盘</button>
+  </div>
+  <div data-page="scan" class="sheet scan" hidden>
+    <h2>手机扫码连接</h2>
+    <button id="scanCode" aria-label="点击二维码模拟扫码">__QRCODE__</button>
+    <p id="scanHint">点二维码模拟扫码</p>
+    <div class="row"><button data-action="menu">返回</button><button id="byHand">手动输入</button></div>
+  </div>
+  <div data-page="expired" class="sheet" hidden>
+    <h2>二维码已过期</h2>
+    <p>可重新生成或手动输入</p>
+    <button class="primary" id="newCode">重新生成</button>
+    <div class="row"><button data-action="menu">返回</button><button data-action="manual">手动输入</button></div>
+  </div>
+  <div data-page="manual" class="sheet manual" hidden>
+    <div class="vinHeading"><label for="manualVin" id="vinCount">VIN　0 / 17</label><button id="manualExample">填示例</button></div>
+    <input id="manualVin" type="text" aria-label="手动输入 VIN" placeholder="输入或粘贴 17 位车架号" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div id="keysTabs" role="group" aria-label="字符分组"><button>123</button><button>A-M</button><button>N-Z</button></div>
+    <div id="vinKeys" role="group" aria-label="车架号键盘"></div>
+    <div class="row"><button data-action="scan">返回</button><button id="eraseVin">退格</button><button class="primary" id="nextVin" disabled>下一步</button></div>
+  </div>
+  <div data-page="confirm" class="sheet confirm" hidden>
+    <h2>核对车架号后六位</h2>
+    <strong id="tail"></strong>
+    <div id="fullVin"></div>
+    <p>请挂 P 挡，保持车辆唤醒<br>仅申请车辆监测权限</p>
+    <button id="sendPair" class="primary">发送配对申请</button>
+    <button class="back" id="editVin">重新扫码</button>
+  </div>
+  <div data-page="progress" class="sheet progress" hidden>
+    <div id="pairIcon" aria-hidden="true">
+      <svg viewBox="0 0 40 32"><rect x="2" y="3" width="36" height="26" rx="4"/><path d="M3 11h34M8 22h8"/></svg>
+    </div>
+    <h2 id="pairTitle" aria-live="polite"></h2>
+    <p id="pairHint"></p>
+    <button id="swipeCard" class="primary" hidden>模拟刷卡</button>
+    <button id="pairRetry" class="primary" hidden>重新核对</button>
+    <button class="back" id="stopPair" data-action="menu">停止连接</button>
+  </div>
+  <div data-page="done" class="sheet" hidden>
+    <svg class="checkIcon" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/><path d="m12 20 6 6 11-12"/></svg>
+    <h2>配对成功</h2>
+    <p id="pairDone"></p>
+    <button class="primary" data-action="close">进入表盘</button>
+  </div>
+  <div data-page="linked" class="sheet linked" hidden>
+    <h2>已配对车辆</h2>
+    <p id="linkedVin"></p>
+    <button id="reconnect" class="primary">重新连接</button>
+    <button id="forget">解除本机绑定</button>
+    <button class="back" data-action="menu">返回</button>
+  </div>
+  <div data-page="forget" class="sheet" hidden>
+    <h2>解除本机绑定？</h2>
+    <p>只清除本页的模拟配对记录</p>
+    <button id="confirmForget">确认解除</button>
+    <button class="back" data-action="linked">取消</button>
+  </div>
+</div>

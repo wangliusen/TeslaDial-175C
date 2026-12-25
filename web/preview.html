@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7">
+<title>TeslaDial　待机动画与双表盘 · 网页预览</title>
+<style>__STYLES__</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="16" fill="#161a1e"/><path d="M6 19a11 11 0 0 1 18-10" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="m14 17 14-6-10 11a3 3 0 0 1-4-5" fill="#b9fcae"/></svg><b>TeslaDial</b><span>1.75C</span></div>
+  <div class="top">
+    <button id="powerOn" title="保留表盘和动画选择，从无信号待机重新开始"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></svg>模拟通电</button>
+    <button id="reset" title="恢复默认设置和待机状态，重新通电"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M3 3v6h6M3 9a9 9 0 1 1 .5 8"/></svg>重置</button>
+    <button id="focus" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span>只看表盘</span></button>
+  </div>
+</header>
+<main>
+<section id="stage" aria-label="1.75C 圆形触摸屏">
+  <div id="device">
+    <canvas id="housing" width="1516" height="1516" aria-hidden="true"></canvas>
+    <div id="screen">
+      <canvas id="panel" width="466" height="466" tabindex="0" role="button" aria-label="点按下方续航可切换电量，长按自定义"></canvas>
+      <video id="standby" hidden aria-hidden="true" muted loop playsinline preload="auto" disablepictureinpicture src="data:video/mp4;base64,__STANDBY__"></video>
+      <video id="orbit" class="nativeClip" hidden aria-hidden="true" muted loop playsinline preload="auto" disablepictureinpicture src="data:video/mp4;base64,__ORBIT__"></video>
+      <video id="star" class="nativeClip" hidden aria-hidden="true" muted loop playsinline preload="auto" disablepictureinpicture src="data:video/mp4;base64,__STAR__"></video>
+      <span id="demoBadge" hidden>演示</span>
+      <div id="editor" hidden role="group" aria-label="基础表盘自定义">
+        <div id="custom">
+          <b>自定义</b>
+          <div id="sample" class="reading"><strong>68</strong><span><span class="plainEnergy">318 km</span><canvas class="roundEnergy" width="112" height="20"></canvas><canvas class="glowPreview" width="160" height="62" aria-hidden="true"></canvas></span></div>
+          <div id="swatches" role="group" aria-label="数字颜色"></div>
+          <div id="sizes">
+            <label for="fontScale">车速字号 <output id="scaleValue" for="fontScale">100%</output></label>
+            <input type="range" min="50" max="100" value="100" step="1" id="fontScale" aria-label="车速字号">
+          </div>
+          <button id="done">完成</button>
+        </div>
+        <div id="picker" role="dialog" aria-modal="true" aria-label="自选颜色" hidden>
+          <div id="pickerSample" class="reading"><strong>68</strong><span><span class="plainEnergy">318 km</span><canvas class="roundEnergy" width="112" height="20"></canvas><canvas class="glowPreview" width="160" height="62" aria-hidden="true"></canvas></span></div>
+          <div class="colorValue"><i id="chosenColor"></i><output id="colorValue"></output></div>
+          <div id="sv" tabindex="0" role="group" aria-label="饱和度和明度，左右调饱和度，上下调明度"><canvas aria-hidden="true" width="181" height="81"></canvas><i></i></div>
+          <input id="hue" type="range" min="0" max="360" step="1" aria-label="色相">
+          <div class="actions"><button id="cancelColor">取消</button><button id="acceptColor">确定</button></div>
+        </div>
+      </div>
+      __MENUHTML__
+      <div id="lightMeter" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg>
+        <div><i></i></div><span id="lightNumber">100%</span>
+      </div>
+    </div>
+    <button id="sideKey" aria-label="机身 BOOT 键" title="双击 BOOT 切换 HUD"></button>
+    <button id="powerKey" aria-label="机身 PWR 键" title="短按 PWR 打开或关闭设置"></button>
+  </div>
+  <div id="toast" role="status"></div>
+</section>
+<section class="tools" aria-label="表盘预览控制">
+  <div class="heading">
+    <div class="faceSelect">
+      <h1 id="faceName">基础表盘</h1>
+      <button id="prevFace" aria-label="上一款表盘"><svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6"/></svg></button>
+      <button id="nextFace" aria-label="下一款表盘"><svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></svg></button>
+    </div>
+    <span class="mode" id="mode">普通显示</span>
+  </div>
+  <div class="data">
+    <div class="signals" role="group" aria-label="模拟车辆状态">
+      <button data-gear="">通电无信号</button>
+      <button data-gear="P">P 挡</button>
+      <button data-gear="D">行驶</button>
+    </div>
+    <div class="row"><label for="speed" id="speedCaption">预设车速</label><div class="num"><input id="speed" type="number" min="0" max="260" value="68" inputmode="numeric" aria-label="输入车速"><span>km/h</span></div></div>
+    <input id="range" type="range" min="0" max="260" value="68" aria-label="滑动调整车速">
+    <div class="presets"><button data-speed="0">0</button><button data-speed="9">9</button><button data-speed="68">68</button><button data-speed="100">100</button><button data-speed="120">120</button><button id="play" aria-pressed="false"><span>▶</span> 演示</button></div>
+    <div class="fields">
+      <label>剩余续航<span class="num"><input id="km" aria-label="剩余续航公里" type="number" min="0" max="1500" value="318" inputmode="numeric"><span>km</span></span></label>
+      <label>电池电量<span class="num"><input id="soc" aria-label="电池电量百分比" type="number" min="0" max="100" value="76" inputmode="numeric"><span>%</span></span></label>
+    </div>
+  </div>
+  <div class="tips">
+    <div><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg></span><span>上下滑动</span><small id="lightHint">屏幕亮度 100%</small></div>
+    <div><span class="glyph"><svg viewBox="0 0 24 24"><path d="M10 12V5a2 2 0 0 1 4 0v5l4.4 1.5c1.4.6 1.9 1.7 1.5 3.5L18 21H9l-5-7a1.9 1.9 0 0 1 2.8-2.5L10 14M6 8A6 6 0 0 1 17.7 5"/></svg></span><span id="energyTip">点下方续航</span><small>公里 / 百分比</small></div>
+    <div><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></span><span id="editTip">长按表盘</span><small id="editHint">颜色和车速字号</small></div>
+    <div><span class="glyph"><svg viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4m10-8 4 4-4 4"/></svg></span><span>左右滑动</span><small id="faceHint">切换到夏日圆盘</small></div>
+    <div class="keyrow"><button id="power" title="短按 PWR 打开或关闭设置">PWR</button><span id="powerHint">短按进入设置</span><small>右下侧键</small></div>
+    <div class="keyrow"><button id="boot" title="连续按两次切换 HUD">BOOT</button><span>双击切换 HUD</span><small id="keyhint">上下镜像</small></div>
+  </div>
+</section>
+</main>
+<footer><span>466 × 466　·　圆屏预览</span><span>仅用模拟数据，未连接车辆</span></footer>
+<dialog id="phone" aria-labelledby="phoneTitle">
+  <form id="phoneForm" autocomplete="off">
+    <div class="row"><b>模拟手机录入</b><span id="phoneTimer"></span></div>
+    <h2 id="phoneTitle">发送车架号到仪表</h2>
+    <p>本页只模拟配对，使用示例 VIN 即可。</p>
+    <input id="phoneVin" aria-label="手机输入 VIN" placeholder="粘贴 17 位 VIN" autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus>
+    <div class="row"><small id="phoneHint"></small><button type="button" id="exampleVin">填入示例</button></div>
+    <button type="submit" id="sendVin" disabled>发送到仪表</button>
+    <button type="button" id="cancelPhone">返回</button>
+  </form>
+</dialog>
+<img hidden id="frontReference" alt="" src="data:image/png;base64,__PHOTO__">
+<script>
+const $=id=>document.getElementById(id), device=$('device');
+__CASE__
+const atlas=__DIGITS__;
+const summerSpec=__SUMMERSPEC__,roundPaths=__ROUNDPATHS__,summerLight='__SUMMERLIGHT__';
+__LOGIC__
+__SUMMERJS__
+__MENUJS__
+__PANEL__
+</script>
+<!-- Noto Sans SC Medium. SIL Open Font License 1.1
+__OFL__
+-->
+</body>
+</html>
