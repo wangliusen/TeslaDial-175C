@@ -1,0 +1,16 @@
+{
+  "reference": "1.75C / 20251218 DXF orthographic views",
+  "measured_mm": {
+    "original_height": 15.05,
+    "seam_to_face": 12.35,
+    "seam_diameter": 49.4,
+    "new_height": 14.55
+  },
+  "rim_above_seam_mm": 1.64,
+  "axial_distances_from_rim_mm": {
+    "USB_edge": 0.49,
+    "buttons": 4.16,
+    "speaker": 5.86
+  },
+  "scope": "Nominal projection only. Does not assess access to the flap, cable boot or travel of moving parts."
+}

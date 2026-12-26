@@ -1,0 +1,223 @@
+{
+  "R6_sha256": "7e34f36c91a68095cce527137f5ef952cd6fe3ab9e50a339dd99c5f3cbdee943",
+  "cover": {
+    "dims_mm": [
+      55.0,
+      55.0,
+      4.1
+    ],
+    "step_valid": true,
+    "solids": 1,
+    "volume_mm3": 3664.5393337892547,
+    "outer_geometry_delta_mm3": 0,
+    "guide_vs_ideal_delta_mm3": 0,
+    "pocket_mm": [
+      23.8,
+      30.8,
+      0.8
+    ],
+    "entry_chamfer_mm": 0.16,
+    "corner_R_mm": 0.6,
+    "coil_exit_width_mm": 18.4,
+    "wire_relief_mm": [
+      17.6,
+      10.8,
+      0.2
+    ],
+    "wall_samples_xyz_mm": {
+      "(0, 0)": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "(15.34, 0)": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "(15.7, 0)": [
+        [
+          0.0,
+          1.8
+        ]
+      ],
+      "(0, 11.85)": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "(0, 12.2)": [
+        [
+          0.0,
+          1.8
+        ]
+      ],
+      "(0, -13.2)": [
+        [
+          0.0,
+          1.8
+        ]
+      ],
+      "(-13.2, 8.71)": [
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "(-13.2, -8.71)": [
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "(-18.4, 0)": [
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "(-19.67, 0)": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "(-20.35, 0)": [
+        [
+          0.0,
+          1.8
+        ]
+      ],
+      "(-9.2, 6)": [
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "(-7.5, 0)": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "(15.0, 11.5)": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "(-15.0, -11.5)": [
+        [
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "square_corner_gauge_min_wall_clearance_mm": 0.31716,
+    "square_gauge_axial_insertion_clear": true,
+    "square_gauge_simultaneous_xy_offsets_checked_mm": [
+      -0.2,
+      0.2
+    ]
+  },
+  "STL": {
+    "watertight": true,
+    "connected": 1,
+    "consistent_winding": true,
+    "triangles": 114874,
+    "extents_mm": [
+      54.9986,
+      54.9993,
+      4.1
+    ],
+    "volume_mm3": 3664.3132212356836
+  },
+  "reference_parts": {
+    "brep_verified": true,
+    "count": 6,
+    "coil_mm": [
+      30.0,
+      23.0,
+      0.8
+    ],
+    "receiver_mm": [
+      18.0,
+      15.0,
+      1.9
+    ],
+    "adhesives_mm": [
+      0.1,
+      0.15
+    ],
+    "illustration_only": [
+      "wire bends and 0.20 mm wire diameter",
+      "coil corner radii",
+      "board envelope and thickness"
+    ]
+  },
+  "nominal_fit": {
+    "R7_Cover / Ring_55x45x1": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "R7_Cover / RX_Coil_23x30_envelope": {
+      "min_gap_mm": 0.1,
+      "intersection_mm3": 0
+    },
+    "R7_Cover / RX_PCB_15x18_envelope": {
+      "min_gap_mm": 1.05,
+      "intersection_mm3": 0
+    },
+    "R7_Cover / Lead_A_example": {
+      "min_gap_mm": 0.1,
+      "intersection_mm3": 0
+    },
+    "R7_Cover / Lead_B_example": {
+      "min_gap_mm": 0.1,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / RX_Coil_23x30_envelope": {
+      "min_gap_mm": 4.83498,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / RX_PCB_15x18_envelope": {
+      "min_gap_mm": 10.83562,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / Lead_A_example": {
+      "min_gap_mm": 4.451,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / Lead_B_example": {
+      "min_gap_mm": 4.08518,
+      "intersection_mm3": 0
+    },
+    "RX_Coil_23x30_envelope / RX_PCB_15x18_envelope": {
+      "min_gap_mm": 0.15,
+      "intersection_mm3": 0
+    },
+    "RX_Coil_23x30_envelope / Lead_A_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "RX_Coil_23x30_envelope / Lead_B_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "RX_PCB_15x18_envelope / Lead_A_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "RX_PCB_15x18_envelope / Lead_B_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "Lead_A_example / Lead_B_example": {
+      "min_gap_mm": 2.8,
+      "intersection_mm3": 0
+    }
+  }
+}

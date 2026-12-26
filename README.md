@@ -2,7 +2,7 @@
 
 用一块 **微雪 ESP32-S3-Touch-AMOLED-1.75C** 圆屏，通过蓝牙读取特斯拉的车速、挡位、电量和剩余续航。安装时只需供电，无需接入 CAN。没有车辆也可以在浏览器里体验。
 
-[下载离线网页预览](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/web/index.html) · [固件下载](#固件下载) · [磁吸后盖与打印文件](hardware/mag55-r5/) · [反馈问题](https://github.com/wangliusen/TeslaDial-175C/issues)
+[下载离线网页预览](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/web/index.html) · [固件下载](#固件下载) · [磁吸后盖与打印文件](hardware/) · [反馈问题](https://github.com/wangliusen/TeslaDial-175C/issues)
 
 | 基础表盘 · 点击下方切换续航 | 夏日圆盘 · 点击上方切换电量 |
 |:---:|:---:|
@@ -100,7 +100,15 @@ lab8.6 的车辆数据逻辑已在 1.75C 实车上收到电量和续航。公开
 
 ## 硬件与历史版本
 
-[Mag55 R5 后盖、拓竹 3MF 与安装说明](hardware/mag55-r5/) · [下载模型与 3D 预览](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r5/Mag55-R5-CAD.zip)
+### Mag55 磁吸后盖
+
+[三款对比与文件下载](hardware/) · [整机安装效果](hardware/Mag55-Installed.png) · [R5 螺纹旋入](hardware/mag55-r5/) · [R6 胶粘圆槽](hardware/mag55-r6/) · [R7 胶粘矩形槽](hardware/mag55-r7/)
+
+[![Mag55 三款后盖的线圈槽和安装结构对比](hardware/Mag55-R5-R6-R7.png)](hardware/)
+
+Ø30 mm 圆线圈可选 R5 或 R6。引线已经焊好、合盖时不方便旋转，选 R6。23 × 30 mm 矩形线圈选 R7。三款均按拆除原电池后的空间设计。
+
+### 历史版本
 
 本项目在 `main` 根目录维护当前版本。以后更新沿用上面的固件和网页下载地址。[旧版 v0.8.24 六表盘固件与模拟器](https://github.com/wangliusen/TeslaDial-175C/releases/tag/v0.8.24) 仍可单独下载。
 

@@ -1,0 +1,57 @@
+{
+  "source_sha256": "ce7570d5035ba3e81cb3776e285d675debd43c8e7a0fd5a4ed03d2ebdb6b1d43",
+  "step": {
+    "xyz_mm": [
+      55.0,
+      55.0,
+      4.1
+    ],
+    "volume_mm3": 3704.2990263422407,
+    "solids": 1,
+    "removed_mm3": 121.19476107776336
+  },
+  "nominal_mm": {
+    "guide_od": 46.6,
+    "guide_id": 44.8,
+    "wall": 0.9,
+    "height": 1.9,
+    "entry_chamfer": 0.2,
+    "annular_land_width": 1.2,
+    "previous_root": 47.104,
+    "radial_relief_vs_root": 0.252
+  },
+  "checks": {
+    "neck_vs_smooth_revolution_delta_mm3": 0,
+    "unchanged_geometry_delta_mm3": 0,
+    "ring_intersection_mm3": 0,
+    "back_flush": true,
+    "assembly_parts": 2,
+    "guide_faces": [
+      "CONE",
+      "CYLINDER",
+      "PLANE"
+    ]
+  },
+  "mesh": {
+    "watertight": true,
+    "consistent": true,
+    "connected": 1,
+    "faces": 111164,
+    "volume_mm3": 3704.1078935712703,
+    "bbox": [
+      54.9986,
+      54.9993,
+      4.1
+    ],
+    "guide_od_by_z_mm": {
+      "2.25": 46.6,
+      "2.7": 46.6,
+      "3.0": 46.6,
+      "3.5": 46.6,
+      "3.89": 46.6,
+      "4.0": 46.4,
+      "4.075": 46.25
+    }
+  },
+  "scope": "Root diameter is from R5, not a measurement of the mating bore. Verify fit without adhesive."
+}

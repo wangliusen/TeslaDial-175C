@@ -1,0 +1,41 @@
+{
+  "local_clearance_over_rectangular_footprint_mm": {
+    "board": 4.15158,
+    "coil": 4.90158
+  },
+  "conservative_stack_budget_mm": 3.5,
+  "original_solids": 497,
+  "axial_gap_to_vendor_step_mm": {
+    "cap": 0.4,
+    "ring": 3.5,
+    "coil": 2.6,
+    "board": 0.55,
+    "lead_1": 0.9,
+    "lead_2": 0.9
+  },
+  "overlap_mm3": {
+    "cap_ring": 0,
+    "cap_coil": 0,
+    "cap_board": 0,
+    "cap_lead_1": 0,
+    "cap_lead_2": 0,
+    "ring_coil": 0,
+    "ring_board": 0,
+    "ring_lead_1": 0,
+    "ring_lead_2": 0,
+    "coil_board": 0,
+    "coil_lead_1": 0,
+    "coil_lead_2": 0,
+    "board_lead_1": 0,
+    "board_lead_2": 0,
+    "lead_1_lead_2": 0,
+    "shoulder_frame": 0
+  },
+  "raised_lip_to_DXF_mm": 0.438,
+  "overall_mm": 14.55,
+  "battery_removed": true,
+  "ignored": [
+    "Inner thread geometry not supplied, verify fit by hand",
+    "Electronics heights are estimated. Actual wire routing, solder, terminals, adhesive variation, printing and service loads are unverified."
+  ]
+}
