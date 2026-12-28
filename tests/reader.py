@@ -36,8 +36,11 @@ for bad in ("", "TD80 tick_x10=600", sample[:-1], sample.replace("panel=42", "pa
     assert light89.describe(bad) is None
 for version in (86,87,88,89):
     read = read86.Read()
+    for fragment in (b'', b'partial', sample.encode(), packet(park), b'L67,H,0', b'TD1,H,1,2,broken'):
+        assert read.add(fragment) is None
+    assert read.version is None and read.pending is None
     body = f"TD1,H,1,100,100,-50,1,{version},0,0,100000".encode()
     read.add(body + b",%08x" % fnv(body))
     read.add(packet(park))
     assert read.version == version and read.pending == park
-print("PASS lab8.9 read-only sensor output and backward-compatible energy reader")
+print("PASS lab8.9 sensor output, partial startup lines and backward-compatible energy reader")

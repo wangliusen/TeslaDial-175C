@@ -73,6 +73,9 @@ class Read:
             if version not in (84,85,86,87,88,89): raise RuntimeError("只支持 lab8.4 至 lab8.9")
             if self.version and version!=self.version: raise RuntimeError("读出期间固件版本变更")
             self.version=version
+        # A read may begin in the middle of an unrelated log line.
+        # Wait for a checksummed heartbeat before parsing any report.
+        if self.version is None: return
         if self.version>=86 and line.startswith(b'L86,'): self.pending=energy86(line)
         if self.version==85 and line.startswith(b'L85,'): self.pending=energy(line)
         if line.startswith(b'L67,H,'):
