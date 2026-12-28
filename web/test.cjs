@@ -21,9 +21,9 @@ for(const [elapsed,stage] of [[0,'search'],[849,'search'],[850,'connect'],[1749,
 }
 console.log('PASS · VIN keyboard, normalization, validation, phone expiry and key card deadlines');
 const summer=require('../faces/examples/Summer.dial.json');
-const {defaultDial,appearance,summerFace,summerDigits,summerRim,summerGlowPalette,summerNeedle,cyclesInk,energyText,interpret,contact,nextIndex,bootEvent,speedLabel,energyLabel,
+const {defaultDial,appearance,summerFace,matrixFace,summerDigits,summerRim,summerGlowPalette,summerNeedle,cyclesInk,energyText,interpret,contact,nextIndex,bootEvent,speedLabel,energyLabel,
   dialColor,hexHsv,hsvHex,rainbowIndex,cycleMs,minLuminance,luminance,pickerInk,pickerPosition,readableInk,brightnessAt}=new Function('summerSpec',lib+
-  ';return {defaultDial,appearance,summerFace,summerDigits,summerRim,summerGlowPalette,summerNeedle,cyclesInk,energyText,interpret,contact,nextIndex,bootEvent,speedLabel,energyLabel,dialColor,hexHsv,hsvHex,rainbowIndex,cycleMs,minLuminance,luminance,pickerInk,pickerPosition,readableInk,brightnessAt}')({...summer.style,colors:summer.colors});
+  ';return {defaultDial,appearance,summerFace,matrixFace,summerDigits,summerRim,summerGlowPalette,summerNeedle,cyclesInk,energyText,interpret,contact,nextIndex,bootEvent,speedLabel,energyLabel,dialColor,hexHsv,hsvHex,rainbowIndex,cycleMs,minLuminance,luminance,pickerInk,pickerPosition,readableInk,brightnessAt}')({...summer.style,colors:summer.colors});
 const state=defaultDial();
 assert.equal(state.gear,null);
 assert.equal(speedLabel(state),null);
@@ -33,7 +33,7 @@ const parkedOnStart=defaultDial('P');
 assert.equal(screenView(defaultDial(),false,''),'standby');
 assert.equal(screenView(parkedOnStart,false,''),'dial');
 assert.equal(speedLabel(parkedOnStart).text,'P');
-for(const face of [0,summerFace]){
+for(const face of [0,summerFace,matrixFace]){
   const live={...defaultDial(),face};
   for(const [gear,speed] of [[null,68],['P',68],['D',0],['D',100]]){
     Object.assign(live,{gear,speed});
@@ -49,7 +49,7 @@ for(const face of [0,summerFace]){
   assert.equal(screenView(live,false,''),'dial');
   assert.equal(speedLabel(live).text,'P');
 }
-console.log('PASS · direct standby, immediate P and speed including 0, no timer on either face');
+console.log('PASS · direct standby, immediate P and speed including 0, no timer on all three faces');
 for(const speed of [0,68,242])for(const size of [50,76,100]){
   const parked={...defaultDial(),gear:'P',speed};
   appearance(parked).size=size;
@@ -113,8 +113,29 @@ for(let d=-343;d<=344;d++){
 }
 assert.equal(dialColor({...state,brightness:1},0),dialColor(state,0));
 assert.equal(nextIndex(0,1),summerFace);
-assert.equal(nextIndex(0,-1),summerFace);
-assert.equal(nextIndex(summerFace,1),0);
+assert.equal(nextIndex(0,-1),matrixFace);
+assert.equal(nextIndex(summerFace,1),matrixFace);
+assert.equal(nextIndex(matrixFace,1),0);
+assert.equal(nextIndex(matrixFace,-1),summerFace);
+const grid={...defaultDial('D'),face:matrixFace,speed:88};
+assert.equal(dialColor(grid,0),'#ffef21');
+assert.equal(energyLabel(grid).cy,374);
+assert.equal(energyLabel(grid).size,40);
+appearance(grid).size=50;
+assert.equal(energyLabel(grid).size,40);
+assert.equal(appearance({...grid,face:0}).size,100);
+appearance(grid).ink=rainbowIndex;
+assert.equal(cyclesInk(grid),false);
+assert.equal(dialColor(grid,0),dialColor(grid,3800));
+assert.notEqual(dialColor(grid,0),dialColor({...grid,speed:160},0));
+for(const hud of [false,true]){
+  const y=hud?91:374;
+  assert.equal(gesture(233,y,0,0,hud,false,matrixFace),'toggle');
+  assert.equal(gesture(342,y,0,0,hud,false,matrixFace),'skip');
+  assert.equal(gesture(233,y+38,0,0,hud,false,matrixFace),'skip');
+  assert.equal(gesture(233,y,-100,0,hud,false,matrixFace),'next');
+}
+console.log('PASS · matrix wrap, HUD touch bounds, independent size and speed-linked ticks');
 assert.equal(nextIndex(summerFace,-1),0);
 assert.equal(nextIndex(0,-1,3),2);
 assert.equal(nextIndex(2,1,3),0);
@@ -286,3 +307,23 @@ assert.equal(scenes(parked),scenes({...parked,speed:220}));
 assert.notEqual(scenes(parked),scenes({...parked,gear:'P'}));
 assert.notEqual(scenes(parked),scenes({...parked,percent:true}));
 console.log('PASS · three idle loops, P or valid speed, scene changes independent of speed updates');
+
+const {lightBase,lightTarget,lightCurve}=new Function(lib+';return {lightBase,lightTarget,lightCurve}')();
+const control=readFileSync(path.join(__dirname,'../main/ambient.hpp'),'utf8');
+const knots=Array.from(control.matchAll(/\{(\d+),(\d+)\}/g),m=>[Number(m[1])/10,Number(m[2])]);
+assert.deepEqual(lightCurve,knots);
+assert.equal(lightBase(-1),0);
+assert.equal(lightBase(50),33);
+for(const [lux,percent] of knots)assert.equal(lightBase(lux),percent);
+assert.equal(lightTarget(0,0,76),76);
+assert.equal(lightTarget(38,0,76),38);
+for(let ref=8;ref<=100;ref++)for(let manual=1;manual<=100;manual++){
+  assert.equal(lightTarget(ref,ref,manual),manual);
+  let prev=0;
+  for(let level=8;level<=100;level++){
+    const next=lightTarget(level,ref,manual);
+    assert(next>=prev&&next>=1&&next<=100);
+    prev=next;
+  }
+}
+console.log('PASS · firmware light knots, manual preference, 9300 monotone curves and offline fallback');

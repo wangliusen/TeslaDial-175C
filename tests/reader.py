@@ -25,3 +25,19 @@ with TemporaryDirectory() as tmp:
     assert "第 9 次" in summary[0] and "D 挡独立查询 3 次" in summary[1]
     assert "两项齐全" in summary[-1]
 print("PASS lab8.6 energy telemetry, empty marker, interrupted output and boot matching")
+
+import light89
+sample = "ALS89 lux10=664 base=37 manual=76 panel=42 errors=0"
+status = light89.describe(sample)
+assert "66.4 lx" in status and "基准 37%" in status and "手动 76%" in status and "屏幕 42%" in status
+assert "暂无" in light89.describe("ALS89 lux10=-1 base=0 manual=76 panel=76 errors=2")
+assert "0.0 lx" in light89.describe(sample.replace("=664", "=0"))
+for bad in ("", "TD80 tick_x10=600", sample[:-1], sample.replace("panel=42", "panel=105")):
+    assert light89.describe(bad) is None
+for version in (86,87,88,89):
+    read = read86.Read()
+    body = f"TD1,H,1,100,100,-50,1,{version},0,0,100000".encode()
+    read.add(body + b",%08x" % fnv(body))
+    read.add(packet(park))
+    assert read.version == version and read.pending == park
+print("PASS lab8.9 read-only sensor output and backward-compatible energy reader")

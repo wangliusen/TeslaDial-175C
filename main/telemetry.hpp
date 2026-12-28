@@ -26,7 +26,12 @@ inline QueueHandle_t queue = nullptr;
 struct Rate {
     unsigned ticks, frames, render, dma, peak, over, te, heap;
     int idle,clips;
+    int lux10,base,manual,applied;
+    unsigned alsErrors;
 };
+// Registered before init(). Service the sensor even without USB, outside
+// the input, renderer, LCD and BLE tasks.
+inline void (*serviceLight)(int64_t ms)=nullptr;
 inline QueueHandle_t rates = nullptr;
 inline void postRate(const Rate &rate) {
     if (rates) xQueueOverwrite(rates, &rate);
@@ -75,6 +80,7 @@ inline void writer(void *) {
         sleep72::service();
         const auto now=esp_timer_get_time();
         power77::service(uint32_t(now/1000),usb_serial_jtag_is_connected());
+        if(serviceLight)serviceLight(now/1000);
         const uint32_t tag=radioTag.load();
         const int h=link.load();
         if (h<0 || tag!=observed) {
@@ -99,11 +105,13 @@ inline void writer(void *) {
         if (rates && xQueueReceive(rates, &rate, 0) == pdTRUE) {
             std::printf("TD80 tick_x10=%u lcd_x10=%u render_us=%u dma_us=%u max_dma_us=%u over16=%u te_us=%u heap=%u idle=%d clips=%d\n",
                         rate.ticks,rate.frames,rate.render,rate.dma,rate.peak,rate.over,rate.te,rate.heap,rate.idle,rate.clips);
+            std::printf("ALS89 lux10=%d base=%d manual=%d panel=%d errors=%u\n",
+                        rate.lux10,rate.base,rate.manual,rate.applied,rate.alsErrors);
             std::fflush(stdout);
         }
         if (now>=next) {
             next=now+1000000;
-            emit({'H',lost.load(),now,interval,rssi,stage.load(),86,preferred.load(),0});
+            emit({'H',lost.load(),now,interval,rssi,stage.load(),89,preferred.load(),0});
             if (road66::report(now)) { diag69::reportStore(now); screen70::report(); sleep72::report(); power77::report(); }
         }
     }

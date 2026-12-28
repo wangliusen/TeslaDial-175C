@@ -1,15 +1,16 @@
 // Independent of the browser. Coordinates are logical pixels on the 466-pixel panel.
-const faces=['基础表盘','夏日圆盘'],summerFace=1;
+const faces=['基础表盘','夏日圆盘','点阵表盘'],summerFace=1,matrixFace=2;
 const palettes=[
   [['浅紫','#b197ff'],['白色','#ffffff'],['冰蓝','#85d4ff'],['薄荷','#69edb4'],['琥珀','#ffcb72'],['珊瑚','#ff8c81']],
-  [['日落橙','#ff7809'],['月光白','#efeff3'],['冰川蓝','#168eff'],['薄荷绿','#1ce7a2'],['玫瑰粉','#ff539f'],['紫罗兰','#aa65ff']]
+  [['日落橙','#ff7809'],['月光白','#efeff3'],['冰川蓝','#168eff'],['薄荷绿','#1ce7a2'],['玫瑰粉','#ff539f'],['紫罗兰','#aa65ff']],
+  [['柠檬黄','#ffef21'],['月光白','#f5f8fa'],['薄荷青','#66c7ac'],['冰蓝','#85d4ff'],['日落橙','#ff7809'],['玫瑰粉','#ff539f']]
 ];
 const rainbowIndex=palettes[0].length,cycleMs=12000;
 const appearance=s=>s.styles[s.face];
-const cyclesInk=s=>s.face!==summerFace&&appearance(s).ink===rainbowIndex;
+const cyclesInk=s=>s.face===0&&appearance(s).ink===rainbowIndex;
 // null = powered, waiting for a vehicle signal. Keep the simulator's next speed separate.
 const defaultDial=(gear=null)=>({gear,speed:68,km:318,soc:76,percent:false,hud:false,face:0,brightness:100,
-  styles:palettes.map((palette,i)=>({ink:i===summerFace?0:1,colors:palette.map(([,hex])=>hex),size:100}))});
+  styles:palettes.map((palette,i)=>({ink:i===0?1:0,colors:palette.map(([,hex])=>hex),size:100}))});
 function screenView(state,editing,settingsPage){
   if(settingsPage)return 'settings';
   if(editing)return 'editor';
@@ -69,6 +70,7 @@ function interpret(p,hud,face=0){
   if(dx>=64&&dx>=dy*2)return p.dx<0?'next':'prev';
   if(p.span>dragThreshold)return 'skip';
   const y=hud?465-p.y:p.y;
+  if(face===matrixFace)return Math.abs(y-374)<=37&&Math.abs(p.x-233)<=108?'toggle':'skip';
   if(face===summerFace)return Math.abs(y-94)<=42&&Math.abs(p.x-233)<=112?'toggle':'skip';
   return y>=313&&y<=437&&Math.abs(p.x-233)<=156?'toggle':'skip';
 }
@@ -93,6 +95,7 @@ function speedLabel(s){
 }
 function energyLabel(s){
   if(!hasReading(s))return null;
+  if(s.face===matrixFace)return {text:energyText(s),size:40,source:40,cy:374,gap:0};
   if(s.face===summerFace)return {text:energyText(s),size:24,gap:34,cy:94};
   return {text:energyText(s),size:26,source:52,gap:0,cy:366};
 }
@@ -214,6 +217,25 @@ function pickerInk({h,x,y}){
 function dialColor(s,elapsed){
   const style=appearance(s);
   if(style.ink!==rainbowIndex)return readableInk(style.colors[style.ink]);
-  const ink=s.face===summerFace?speedAccent(s.gear==='P'?0:s.speed):hsvHex(360*(elapsed%cycleMs)/cycleMs,.68,1);
+  const ink=s.face!==0?speedAccent(s.gear==='P'?0:s.speed):hsvHex(360*(elapsed%cycleMs)/cycleMs,.68,1);
   return readableInk(ink);
+}
+
+// Each preset is one steady reading at the lanyard opening. See main/ambient.hpp.
+const lightCurve=[[0,8],[1,9],[5,13],[15,20],[30,28],[70,38],[170,53],[500,72],[1200,88],[3000,100]];
+function lightBase(lux){
+  if(lux<0)return 0;
+  for(let i=1;i<lightCurve.length;i++){
+    const [x,y]=lightCurve[i], [left,level]=lightCurve[i-1];
+    if(lux<=x)return level+Math.round((y-level)*(lux-left)/(x-left));
+  }
+  return 100;
+}
+function lightTarget(point,reference,manual){
+  if(!point)return manual;
+  if(!reference)return point;
+  if(point===reference)return manual;
+  const up=point>reference,width=up?100-reference:reference-1;
+  const delta=Math.round(Math.abs(point-reference)*(up?100-manual:manual-1)/width);
+  return manual+(up?delta:-delta);
 }

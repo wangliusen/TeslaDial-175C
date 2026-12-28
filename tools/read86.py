@@ -39,7 +39,7 @@ def energy86(line):
 def describe86(dest,report,v):
     boot,*counters,last,ms=v
     if not boot:
-        return ['没有已保存的 lab8.6 电量记录。']
+        return ['没有已保存的电量记录。']
     captured=next((row[1] for row in report[4][1] if row[2]==boot),None)
     when='本次开机' if boot==report[4][0][0] else f'供电记录第 {captured} 次' if captured else f'历史开机标记 {boot}'
     info=[f'最近一份电量记录来自{when}，统计可能截止于断电前的保存点。']
@@ -70,16 +70,16 @@ class Read:
         event=collector.parse(line)
         if event and event[0]=='H':
             version=event[6]
-            if version not in (84,85,86): raise RuntimeError("只支持 lab8.4 至 lab8.6")
+            if version not in (84,85,86,87,88,89): raise RuntimeError("只支持 lab8.4 至 lab8.9")
             if self.version and version!=self.version: raise RuntimeError("读出期间固件版本变更")
             self.version=version
-        if self.version==86 and line.startswith(b'L86,'): self.pending=energy86(line)
+        if self.version>=86 and line.startswith(b'L86,'): self.pending=energy86(line)
         if self.version==85 and line.startswith(b'L85,'): self.pending=energy(line)
         if line.startswith(b'L67,H,'):
             self.saved,self.pending=self.pending,None
         report=self.report.add(line)
         if report and self.version:
-            if self.version==86:
+            if self.version>=86:
                 # Even an empty record has a complete, checksummed marker.
                 if self.saved is None: return
                 return report,self.saved
@@ -110,7 +110,7 @@ def output(dest,version,report,saved):
     rows=report[0][1]
     last=next((r for r in reversed(rows) if r[3]==2),None)
     result=[f'当前固件 lab8.{version%10}，历史中可能含有升级前的记录。']
-    if version==86:
+    if version>=86:
         result.extend(describe86(dest,report,saved))
     if last:
         result.append(f'历史中最近停车汇总为第 {last[2]} 趟，挂 D 后约 {last[5]/60000:.1f} 分钟。中断 {last[6]} 次，恢复 {last[7]} 次，最长车速更新间隔 {last[8]/1000:.2f} 秒。')

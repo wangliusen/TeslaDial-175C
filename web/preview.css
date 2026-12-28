@@ -45,8 +45,12 @@ main{max-width:1190px;margin:auto;justify-content:center;gap:clamp(45px,8.5vw,12
 #editor b{font-size:5.7cqw;font-weight:550;line-height:1.25}
 .reading{display:flex;justify-content:center;align-items:center;height:16cqw;gap:3cqw;font-variant-numeric:tabular-nums;padding:0 4cqw;border-radius:3.2cqw;white-space:nowrap}
 .reading strong{line-height:1;letter-spacing:-.06em}
-#editor.summer .reading strong canvas{display:block;height:16cqw;pointer-events:none}
-#editor.summer #pickerSample strong canvas{height:12cqw}
+#editor.matrix .reading strong canvas,#editor.summer .reading strong canvas{display:block;height:16cqw;pointer-events:none}
+#editor.matrix .plainEnergy{color:#f5f8fa}
+#editor.matrix .low .plainEnergy{color:#ffbd61}
+#editor.matrix .reading>span{text-align:center}
+#editor.matrix .reading>span::after{content:"";display:block;margin:1.35cqw auto 0;width:14cqw;height:2.7cqw;background:repeating-linear-gradient(90deg,currentColor 0 1.1cqw,transparent 1.1cqw 2.15cqw)}
+#editor.matrix #pickerSample strong canvas,#editor.summer #pickerSample strong canvas{height:12cqw}
 .glowPreview{display:none}
 #editor.summer .reading span{text-align:center}
 #editor.summer .glowPreview{display:block;width:14cqw;height:auto;margin:-.6cqw auto 0;pointer-events:none}
@@ -111,6 +115,10 @@ input::-webkit-inner-spin-button,input::-webkit-outer-spin-button{-webkit-appear
 .fields label{width:50%;font-size:13px;color:var(--sub)}
 .fields label+label{border-left:1px solid #e7eaed;padding-left:23px}
 .fields .num{margin-top:5px}
+.ambient{border-top:1px solid #e7eaed;margin-top:15px;padding-top:12px}
+.ambient label{font-size:14px}
+#lux{cursor:pointer;min-height:34px;padding:2px 8px;font:inherit;font-size:14px;color:var(--ink);background:#f0f2f5;border:1px solid #e7eaed;border-radius:9px}
+#lux:focus-visible{outline:3px solid #3472ff;outline-offset:2px}
 .fields input{font-size:23px;text-align:left}
 .tips{padding:0 4px}.tips>div{min-height:44px;gap:10px;font-size:14px}
 .tips small{margin-left:auto;font-size:13px;color:var(--sub)}.tips svg{width:20px;height:20px}

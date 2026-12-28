@@ -1,4 +1,4 @@
-"""Read the lab8.6 USB stream without toggling DTR/RTS or logging vehicle data."""
+"""Read the lab8.9 USB stream without toggling DTR/RTS or logging vehicle data."""
 import re
 import time
 from engine.collector import serial_open
@@ -35,7 +35,7 @@ def main():
                     print(data, flush=True)
                     last = time.monotonic()
             if time.monotonic() - last > 8:
-                print('还没收到帧率信息，请检查 USB 连接和 lab8.6 版本。')
+                print('还没收到帧率信息，请检查 USB 连接和 lab8.9 版本。')
                 last = time.monotonic()
 
 

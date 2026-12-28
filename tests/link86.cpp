@@ -123,7 +123,7 @@ static void batteryTest() {
     assert((batteryAndRange(c)==Energy{66,356}));
     Ui ui; Snapshot s{};s.stage=Stage::Live;s.drive=sample('D',43);s.battery={66,missing};
     ui.begin(s,0,nullptr,nullptr,nullptr);
-    for(int face=0;face<=1;++face){
+    for(int face=0;face<FaceCount;++face){
         ui.layout.selected=face;
         ui.layout.percent=false;
         s.battery={66,missing}; ui.update(s,1000);

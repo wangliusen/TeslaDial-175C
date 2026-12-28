@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "matrix_face.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -155,9 +156,9 @@ void summerEnergy(Paint &p,const Reading80 &r,int cx,int cy,bool sample=false){
 }
 void primary(Paint &p,const Reading80 &r,int cx,int cy,int maxHeight,int maxWidth){
     auto s=digits(r);
-    if(!r.summer||s=="--"){
+    if(r.face!=SummerFace||s=="--"){
         int source=s=="P"?160:232;
-        p.scaled(cx,cy,s,source,(maxHeight*r.size+50)/100,r.summer?0xffff:rgb(r.ink),s.size()==3?-6:8);
+        p.scaled(cx,cy,s,source,(maxHeight*r.size+50)/100,r.face==SummerFace?0xffff:rgb(r.ink),s.size()==3?-6:8);
         return;
     }
     const bool triple=s.size()==3;
@@ -173,9 +174,9 @@ uint32_t readable(uint32_t c){
     int s=v?std::min(maxSat(h),(v-lo)*255/v):0;
     return hsv(h,s,minValue(h,s));
 }
-uint32_t accent(const Style& st,bool summer,int speed,int64_t ms){
+uint32_t accent(const Style& st,bool bySpeed,int speed,int64_t ms){
     if(st.choice<6)return readable(st.swatches[st.choice]);
-    return readable(summer?speedColor(speed):hsv(int(ms%12000)*360/12000,173,255));
+    return readable(bySpeed?speedColor(speed):hsv(int(ms%12000)*360/12000,173,255));
 }
 unsigned Picker::shade(int h,int x,int y){
     int s=maxSat(h)*x/100,m=minValue(h,s);
@@ -189,16 +190,21 @@ void Picker::from(unsigned c){
     s=std::clamp(sat*100/std::max(1,maxSat(h)),0,100);
     d=std::clamp((255-v)*100/std::max(1,255-low),0,100);
 }
+void matrixDamage(panel::Damage &d,const Reading80 &prior,const Reading80 &next){
+    matrix::update(nullptr,&d,next,&prior);
+}
 void drawSample(Paint& p,const Reading80& r,int cy,int size){
+    if(r.face==MatrixFace){matrix::sample(p,r,cy);return;}
     primary(p,r,184,cy,size,135);
-    if(r.summer){
+    if(r.face==SummerFace){
         summerEnergy(p,r,316,cy,true);
         for(int y=0;y<18;y++)p.rect(281,cy+15+y,70,1,0,rgb(glow(r.ink,106+y*8)));
     }else p.scaled(316,cy,energy(r),52,21,rgb(r.ink));
 }
 void drawFace(Paint &p,const Reading80& r,uint16_t *plate,unsigned &key,const Reading80 *reuse){
-    if(reuse&&(r.summer!=reuse->summer||r.demo!=reuse->demo))reuse=nullptr;
-    if(r.summer){
+    if(reuse&&(r.face!=reuse->face||r.demo!=reuse->demo))reuse=nullptr;
+    if(r.face==MatrixFace){matrix::draw(p,r,reuse);return;}
+    if(r.face==SummerFace){
         if(key!=r.ink){makePlate(plate,r.ink);key=r.ink;}
         if(reuse&&reuse->ink==r.ink){
             // Restore the digit band and the previous pointer from the static plate.
@@ -242,6 +248,6 @@ void drawFace(Paint &p,const Reading80& r,uint16_t *plate,unsigned &key,const Re
             p.scaled(233,366,energy(r),52,26,rgb(r.ink));
         }
     }
-    if(r.demo&&(!reuse||(r.summer&&reuse->ink!=r.ink)))p.label(233,r.summer?404:65,"演示",18,amber);
+    if(r.demo&&(!reuse||(r.face==SummerFace&&reuse->ink!=r.ink)))p.label(233,r.face==SummerFace?404:65,"演示",18,amber);
 }
 } // namespace dial

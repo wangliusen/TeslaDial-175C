@@ -24,7 +24,7 @@ def check(value, desc):
 project = json.loads((build/'project_description.json').read_text())
 version = project['project_version']
 check(project['project_name'] == 'TeslaDial175C' and project['target'] == 'esp32s3', 'project')
-check(version == "0.8.24-lab8.6-public", 'version')
+check(version == "0.8.25-lab8.9-public", 'version')
 prefix = 'TeslaDial-175C'
 app = build/'TeslaDial175C.bin'
 boot = build/'bootloader/bootloader.bin'

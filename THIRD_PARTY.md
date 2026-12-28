@@ -18,7 +18,9 @@
 - [A3D 0.9.4](https://github.com/0015/a3d)，© 2026 Eric Nam，Apache-2.0。保留原有渲染头文件及静态光晕生成工具，本版夏日圆盘读取静态亮度表。六份原版头文件、许可原文、署名与上游压缩包校验值见 `third_party/a3d/`。
 
 
-## lab8.6 公开版
+## lab8.9 公开版
 
 - 新增的中文界面字形来自 Source Han Sans SC Normal，参见 [SIL Open Font License 1.1](licenses/SourceHanSansSC-OFL.txt)。原有 Noto Sans SC 字形保留原许可。
 - 光环、双轨和螺旋由 `tools/standby.py` 中的几何与光照计算生成。`web/frames.cpp` 复用固件解码器生成静音预览帧。公开版不包含第三方待机视频。
+- [VEML7700-TR 商品截图](hardware/veml7700/VEML7700-TR-Taobao.png)来自淘宝「深圳市新纶电子」商品页面，仅供识别器件。截图中的商标、商品图和页面内容归各自权利人所有，项目代码许可不涵盖这些内容。
+- 接线与器件说明参考 [Vishay 数据手册](https://www.vishay.com/docs/84286/veml7700.pdf)、[Vishay 应用说明](https://www.vishay.com/docs/84323/designingveml7700.pdf) 和 [微雪 1.75C 原理图](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf)。

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 set(IDF_TARGET esp32s3)
-set(PROJECT_VER "0.8.24-lab8.6-public")
+set(PROJECT_VER "0.8.25-lab8.9-public")
 set(COMPONENTS main)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/tools/standby.py"

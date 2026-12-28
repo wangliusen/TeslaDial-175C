@@ -64,7 +64,7 @@ static void draw(string label="",int64_t advance=16667){
         }
     });
     if(!label.empty())pixels[label].push_back(moved);
-    if(!ui.transitioning()&&(label=="basic"||label=="summer"||label=="rainbow"||label=="demo"||label=="scaled"||label=="speed-ink")){
+    if(!ui.transitioning()&&(label=="basic"||label=="summer"||label=="matrix"||label=="rainbow"||label=="demo"||label=="scaled"||label=="speed-ink")){
         static uint16_t ref[pixelCount],base[pixelCount];static unsigned baseKey=~0u;
         Paint expected(ref,466);
         drawFace(expected,ui.reading(),base,baseKey);
@@ -101,6 +101,16 @@ static void finger(int x,int y,int endx,int endy,bool hold=false){
     draw();
 }
 static void run(){
+    Layout87 legacy;
+    legacy.schema=0x54443801;
+    legacy.face[0]=ui.layout.face[0];legacy.face[1]=ui.layout.face[1];
+    legacy.face[1].scale=67;legacy.face[0].swatches[4]=0xff2200;
+    legacy.selected=1;legacy.hud=1;legacy.percent=1;legacy.light=72;
+    Layout migrated;
+    assert(migrated.import87(legacy)&&migrated.valid()&&migrated.face[1].scale==67&&
+           migrated.selected==1&&migrated.light==72&&migrated.hud&&migrated.percent&&
+           migrated.face[0].swatches[4]==0xff2200&&migrated.face[2].swatches[0]==0xffef21);
+    legacy.selected=2;assert(!migrated.import87(legacy));migrated.selected=3;assert(!migrated.valid());
     ui.begin(car,0,movie.data(),&ram,plate);
     draw("",0);
     assert(ui.idleClip()==0 && ui.compactFrame() && !ui.transitioning());
@@ -129,15 +139,36 @@ static void run(){
     action(220,170);assert(ui.demo());draw("",3400000);save("demo");
     for(int i=0;i<330;i++)draw("demo");
     car.drive.gear='D';car.drive.speed=8;car.drive.exactZero=false;draw();assert(!ui.demo()&&ui.onDial());
-    for(int round=0;round<2;round++){
+    for(int round=0;round<FaceCount;round++){
+        assert(ui.face()==round);
+        const char *name=round==MatrixFace?"matrix":round?"summer":"basic";
+        draw("",300000);
         for(int v=0;v<=280;v++){
             car.drive.speed=v;
-            draw(round?"summer":"basic");
-            if(v==88)save(round?"summer88":"basic88");
-            if(v==260)save(round?"summer260":"basic260");
+            draw(name);
+            if(v==88)save(string(name)+"88");
+            if(v==260)save(string(name)+"260");
+        }
+        if(round==MatrixFace){
+            car.drive.speed=88;car.battery={72,356};draw(name);save("matrix-km");
+            finger(233,374,233,374);assert(ui.layout.percent);draw(name,260000);save("matrix-pct");
+            hud();draw(name,260000);finger(233,91,233,91);assert(!ui.layout.percent);hud();draw(name,260000);
+            car.drive.gear='P';car.drive.speed=0;car.drive.exactZero=true;
+            draw();draw(name,260000);save("matrix-P");
+            car.drive.gear='D';car.drive.exactZero=false;car.drive.speed=128;draw();draw(name,260000);save("matrix-128");
+            for(int v: {14,15,0,missing,100}){car.battery.soc=v;draw(name);}
+            for(int km: {0,123,3000,9,1000,missing}){car.battery.km=km;draw(name);}
+            car.battery={72,356}; car.drive.speed=missing;draw(name);save("matrix-lost");
+            car.drive.speed=88;draw(name);int at=frame;for(int i=0;i<120;i++)draw(name);assert(frame==at);
+            finger(233,212,233,212,true);draw("",260000);save("matrix-edit");
+            assert(ui.screen()==Screen::Colors);finger(83,302,330,302);
+            assert(ui.layout.face[2].scale<100);action(173,204);action(233,370);
+            assert(ui.screen()==Screen::Home && ui.layout.face[2].choice==2);
+            draw(name,260000);ui.layout.face[2].choice=0;
+            puts("PASS matrix P, HUD tap, percent, static frames, charge threshold, size, custom and missing");
         }
         for(int speed:{100,99,10,9,0,missing,8}){
-            car.drive.speed=speed;draw();
+            car.drive.speed=speed;draw(name);
         }
         for(int k=0;k<280;k++){
             ui.layout.face[round].scale=50+k%51;
@@ -149,7 +180,7 @@ static void run(){
             ui.layout.face[round].choice=6;
             for(int v=0;v<=200;v++){car.drive.speed=v;draw("speed-ink");}
         }
-        finger(330,233,120,230);assert(ui.face()!=round);
+        finger(330,233,120,230);assert(ui.face()==(round+1)%FaceCount);
     }
     car.drive.speed=33;car.predictedDigit=35;draw();assert(ui.reading().speed==35);
     car.stage=Stage::Retry;draw();assert(ui.reading().speed==missing&&!ui.video());
@@ -301,7 +332,7 @@ static void animations(const char *path){
     car.drive.speed=60;car.drive.gear='D';car.drive.exactZero=false;draw("summer");
     car.stage=Stage::Retry;draw();left();assert(!ui.video()&&ui.face()==1);
     car={};draw();assert(ui.idleClip()==2);
-    pwr();action(220,170);assert(ui.demo());left();assert(ui.face()==0&&ui.selectedAnimation()==2);
+    pwr();action(220,170);assert(ui.demo());left();assert(ui.face()==MatrixFace&&ui.selectedAnimation()==2);left();assert(ui.face()==0);right();assert(ui.face()==MatrixFace);
     pwr();action(220,170);assert(ui.idleClip()==2&&ui.face()==1);
     car.stage=Stage::Live;car.drive.gear='P';car.drive.speed=0;draw("summer");
     puts("PASS all 464 native frames + midpoints, both swipe directions, wraps, bad media, demo, HUD, reconnect and driving loss");

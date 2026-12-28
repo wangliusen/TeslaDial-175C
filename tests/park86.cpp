@@ -14,14 +14,14 @@ static Movie::Memory ram;
 static uint16_t lcd[2][466*466],plate[466*466];
 static Ui ui;
 static std::vector<uint16_t> region(int face,int active) {
-    const int mid=face?94:366;
+    const int mid=face==MatrixFace?374:face?94:366;
     return {lcd[active]+(mid-20)*466,lcd[active]+(mid+20)*466};
 }
 int main(){
     std::ifstream movie("main/movies.bin",std::ios::binary);
     std::vector<uint8_t> data(std::istreambuf_iterator<char>(movie),{});
     assert(!data.empty());
-    for(int face=0;face<2;face++)for(bool exact:{false,true}) {
+    for(int face=0;face<FaceCount;face++)for(bool exact:{false,true}) {
         ui=Ui{};
         ui.layout.selected=face;
         Snapshot s{};
@@ -56,7 +56,7 @@ int main(){
         draw(701000);draw(935000);
         auto km=region(face,current);
         assert(km!=before && ui.reading().energy==322 && !ui.reading().percent);
-        auto tap=ui.page();tap.point={233,face?94:366};
+        auto tap=ui.page();tap.point={233,face==MatrixFace?374:face?94:366};
         ui.handle(tap);draw(960000);draw(1210000);
         auto percent=region(face,current);
         assert(percent!=before && percent!=km && ui.reading().energy==72 && ui.reading().percent);

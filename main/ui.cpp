@@ -11,8 +11,17 @@ bool inside(int n,int a,int b){return n>=a&&n<=b;}
 int percent(int value,int start,int span){return std::clamp(((value-start)*100+span/2)/span,0,100);}
 bool fullPark(const Snapshot& s){return s.stage==Stage::Live&&s.drive.gear=='P'&&s.drive.speed==0&&s.drive.exactZero;}
 }
+bool Layout::import87(const Layout87 &old){
+    if(old.schema!=0x54443801||old.selected>SummerFace)return false;
+    Layout v;
+    v.face[0]=old.face[0];v.face[1]=old.face[1];
+    v.selected=old.selected;v.percent=old.percent;v.hud=old.hud;v.light=old.light;
+    if(!v.valid())return false;
+    *this=v;
+    return true;
+}
 bool Layout::valid()const{
-    if(schema!=0x54443801||selected>1||percent>1||hud>1||light<1||light>100)return false;
+    if(schema!=0x54443802||selected>=FaceCount||percent>1||hud>1||light<1||light>100)return false;
     for(auto& f:face){
         if(f.choice>6||f.scale<50||f.scale>100)return false;
         for(auto c:f.swatches)if(c>0xffffff)return false;
@@ -33,7 +42,7 @@ void Ui::begin(const Snapshot &s,int64_t us,const uint8_t *data,Movie::Memory *m
 }
 void Ui::go(Screen page){
     if(page_==Screen::Phone)qr={};
-    if(brightnessOrigin>=0){layout.light=brightnessOrigin;brightnessOrigin=-1;}
+    brightnessOrigin=-1;
     meterEnd=0;tip=nullptr;
     page_=page;needPaint=true;noticeSecond=-1;
     if(page==Screen::Home||page==Screen::Menu){vin.clear();phoneVin=false;}
@@ -79,11 +88,13 @@ void Ui::offerVin(const char *v){
     vin=v;phoneVin=true;go(Screen::Confirm);
 }
 int Ui::seconds()const{return int(std::max<int64_t>(0,(scanEnd-now_+999)/1000));}
-void Ui::update(const Snapshot &s,int64_t us){
+void Ui::update(const Snapshot &s,int64_t us,int lux10){
     // Present the saved standby once even if the link was ready on the first tick.
     // Normal signal handling resumes on the very next update with no timer.
     firstStandby=lastScene.kind<0;
     now_=us/1000;
+    if(lux10>=0)lastLux=lux10;
+    light.update(now_,lux10,layout.light,brightnessOrigin>=0,lastScene.kind<0);
     if(demo_&&onDial())elapsed+=now_-updated;
     updated=now_;
     bool changed=car.stage!=s.stage||car.known!=s.known||car.hasKey!=s.hasKey;
@@ -115,17 +126,19 @@ Request Ui::handle(const Tap &tap){
     const bool matches=tap.matches(page());
     if(tap.drag==Drag::Light){
         if(!matches||tap.cancelled){
-            if(brightnessOrigin>=0)layout.light=brightnessOrigin;
             brightnessOrigin=-1;meterEnd=0;needPaint=true;
             return {};
         }
-        if(brightnessOrigin<0)brightnessOrigin=layout.light;
+        if(brightnessOrigin<0)brightnessOrigin=brightness();
         int pixels=std::max(0,abs(tap.lift)-24);
         int delta=(pixels*99+160)/320;
-        layout.light=std::clamp(brightnessOrigin+(tap.lift<0?-delta:delta),1,100);
+        lightPreview=std::clamp(brightnessOrigin+(tap.lift<0?-delta:delta),1,100);
         meterEnd=now_+1050;
         if(tap.released){
-            brightnessOrigin=-1;restore.light=layout.light;save=true;
+            brightnessOrigin=-1;
+            layout.light=restore.light=uint8_t(lightPreview);
+            light.commit(now_,lightPreview);
+            save=saveLight=true;
         }
         return {};
     }
@@ -140,7 +153,7 @@ Request Ui::handle(const Tap &tap){
                 needPaint=true;
             }
         }else if(demo_||car.stage==Stage::Live){
-            layout.selected^=1;save|=!demo_;needPaint=true;
+            layout.selected=(layout.selected+(tap.swipe>0?1:FaceCount-1))%FaceCount;save|=!demo_;needPaint=true;
         }
         return {};
     }
@@ -167,7 +180,9 @@ Request Ui::handle(const Tap &tap){
     }
     if(onDial()){
         if(tap.held){go(Screen::Colors);return {};}
-        const bool hit=face()?abs(x-233)<=112&&abs(y-94)<=42:abs(x-233)<=156&&inside(y,313,437);
+        const bool hit=face()==SummerFace ? abs(x-233)<=112&&abs(y-94)<=42 :
+                       face()==MatrixFace ? abs(x-233)<=108&&abs(y-374)<=37 :
+                       abs(x-233)<=156&&inside(y,313,437);
         if(hit&&!video()){layout.percent^=1;save|=!demo_;needPaint=true;}
         return {};
     }
@@ -283,7 +298,11 @@ Reading80 Ui::reading()const{
         if(gear!='P'&&speed<0){gear='D';speed=68;}
         if(energy<0)energy=layout.percent?76:318;
     }
-    const unsigned color=page_==Screen::Picker?picker.ink():accent(style,face(),gear=='P'?0:speed,now_);
-    return {speed,energy,gear,percent,bool(face()),demo_,style.scale,color};
+    // A missing sample is not zero speed. Hold only the speed-linked hue.
+    const bool holdHue=onDial()&&driveGuard&&face()!=BasicFace&&style.choice==6&&
+                       speed<0&&gear!='P'&&lastScene.kind==2&&lastScene.face==face()&&!lastScene.demo;
+    const unsigned color=holdHue?previous.ink:page_==Screen::Picker?picker.ink():accent(style,face()!=BasicFace,gear=='P'?0:speed,now_);
+    const bool low=face()==MatrixFace&&!demo_&&live&&car.battery.soc>=0&&car.battery.soc<15;
+    return {speed,energy,gear,percent,layout.selected,demo_,style.scale,color,low};
 }
 } // namespace dial

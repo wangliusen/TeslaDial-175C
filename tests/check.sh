@@ -15,3 +15,5 @@ clang++ "${flags[@]}" ${CHECKFLAGS:-} tests/transitions.cpp "${src[@]}" -o "$out
 clang++ "${flags[@]}" ${CHECKFLAGS:-} tests/park86.cpp "${src[@]}" "$out"/pb/*.o -o "$out/park86"
 "$out/park86"
 python3 tests/reader.py
+bash tests/flicker87.sh "$PWD" "$out/flicker"
+bash tests/ambient89.sh "$out/ambient"

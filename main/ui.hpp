@@ -1,5 +1,6 @@
 #pragma once
 #include "model.hpp"
+#include "ambient.hpp"
 #include "paint.hpp"
 #include "movie.hpp"
 #include "idle83.hpp"
@@ -32,12 +33,22 @@ struct Style{
     uint8_t choice=0,scale=100;
     bool operator==(const Style&)const=default;
 };
+enum FaceId : uint8_t { BasicFace, SummerFace, MatrixFace, FaceCount };
+// Read lab8.0–8.7 preferences without overwriting the rollback key.
+struct Layout87{
+    uint32_t schema=0;
+    Style face[2];
+    uint8_t selected=0,percent=0,hud=0,light=0;
+};
+static_assert(sizeof(Layout87)==64);
 struct Layout{
-    uint32_t schema=0x54443801;
-    Style face[2]={{{0xb197ff,0xffffff,0x85d4ff,0x69edb4,0xffcb72,0xff8c81},1,100},
-                   {{0xff7809,0xefeff3,0x168eff,0x1ce7a2,0xff539f,0xaa65ff},0,100}};
+    uint32_t schema=0x54443802;
+    Style face[FaceCount]={{{0xb197ff,0xffffff,0x85d4ff,0x69edb4,0xffcb72,0xff8c81},1,100},
+                   {{0xff7809,0xefeff3,0x168eff,0x1ce7a2,0xff539f,0xaa65ff},0,100},
+                   {{0xffef21,0xf5f8fa,0x66c7ac,0x85d4ff,0xff7809,0xff539f},0,100}};
     uint8_t selected=0,percent=0,hud=0,light=100;
     bool valid()const;
+    bool import87(const Layout87 &old);
     bool operator==(const Layout&)const=default;
 };
 struct Picker{
@@ -47,23 +58,29 @@ struct Picker{
     static unsigned shade(int h,int x,int y);
 };
 uint32_t readable(uint32_t ink);
-uint32_t accent(const Style &style,bool summer,int speed,int64_t ms);
+uint32_t accent(const Style &style,bool bySpeed,int speed,int64_t ms);
 struct Reading80 {
     int speed=missing,energy=missing;
     char gear='-';
-    bool percent=false,summer=false,demo=false;
+    bool percent=false;
+    uint8_t face=BasicFace;
+    bool demo=false;
     int size=100;
     unsigned ink=0xffffff;
+    bool lowEnergy=false;
     bool operator==(const Reading80&) const=default;
 };
 void drawFace(Paint &p,const Reading80 &r,uint16_t *plate,unsigned &plateKey,const Reading80 *reuse=nullptr);
+void matrixDamage(panel::Damage &damage,const Reading80 &prior,const Reading80 &next);
 void drawSample(Paint &p,const Reading80 &r,int cy,int size);
 int swatchAt(Point pt);
 class Ui{
     Screen page_=Screen::Home;
     bool demo_=false,driveGuard=false,needPaint=true,phoneVin=false;
     int64_t now_=0,elapsed=0,updated=0,scanEnd=0,meterEnd=0,waitUntil=0,tipEnd=0;
-    int lastMeter=-1,brightnessOrigin=-1,tab=1,activeSlot=0;
+    int lastMeter=-1,brightnessOrigin=-1,lightPreview=0,tab=1,activeSlot=0;
+    ambient::Control light;
+    int lastLux=-1;
     bool firstStandby=true,fading=false,waiting=false;
     const char *tip=nullptr;
     std::string vin;
@@ -85,7 +102,8 @@ class Ui{
     struct Scene {
         int kind=-1;
         Screen page=Screen::Home;
-        bool summer=false,demo=false,parked=false,percent=false,hud=false,lost=false;
+        int face=BasicFace;
+        bool demo=false,parked=false,percent=false,hud=false;
         bool operator==(const Scene&)const=default;
     } lastScene;
     int64_t fadeStart=0;
@@ -111,7 +129,7 @@ class Ui{
     int seconds()const;
   public:
     Layout layout{};
-    bool save=false,saveAnimation=false;
+    bool save=false,saveAnimation=false,saveLight=false;
     bool mount(const void *src,size_t n,uint8_t choice=0){
         animation=0;
         if(!extra.attach(src,n))return false;
@@ -132,7 +150,11 @@ class Ui{
     bool onDial()const{return page_==Screen::Home;}
     bool hud()const{return onDial()&&layout.hud;}
     bool drivingScreen()const{return driveGuard;}
-    int brightness()const{return layout.light;}
+    int brightness()const{return brightnessOrigin>=0?lightPreview:light.value(layout.light);}
+    void restoreLight(uint16_t key){light.restore(key,layout.light);}
+    uint16_t lightPreference()const{return light.preference(layout.light);}
+    int ambientLux10()const{return light.online(now_)?lastLux:-1;}
+    int ambientBase()const{return light.nominal();}
     bool compactFrame() const {return compact;}
     bool video()const{return onDial()&&!demo_&&(firstStandby||awaitingReading());}
     bool isLiveDial()const{return onDial()&&!firstStandby&&!demo_&&hasReading();}
@@ -147,7 +169,7 @@ class Ui{
     void phoneReceived();
     void phoneFailed();
     void offerVin(const char *v);
-    void update(const Snapshot &s,int64_t us);
+    void update(const Snapshot &s,int64_t us,int lux10=-1);
     Request handle(const Tap &tap);
     Reading80 reading()const;
     bool render(uint16_t *buf,const uint16_t *prior,int64_t us,bool force,panel::Damage &damage,bool &full);

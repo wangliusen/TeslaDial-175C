@@ -24,12 +24,17 @@ bool Ui::render(uint16_t *buf,const uint16_t *prior,int64_t us,bool force,panel:
     const int kind=native?3+animation:video()?1:onDial()?2:3;
     const bool reads=kind==2||page_==Screen::Colors||page_==Screen::Picker;
     const auto r=reads?reading():Reading80{};
-    const bool missingDrive=kind==2&&driveGuard&&r.speed<0&&r.gear!='P';
-    const Scene scene{kind,page_,kind==2&&r.summer,kind==2&&demo_,kind==2&&r.gear=='P',
-                      kind==2&&r.percent,hud(),missingDrive};
+    // A stale reading is a data update. Drop any in-flight blend that could
+    // still show a speed and paint the placeholder on the normal dial.
+    const bool lostSpeed=kind==2&&driveGuard&&r.speed<0&&r.gear!='P'&&
+                         (lastScene.kind!=2||lastScene.parked||previous.speed>=0);
+    const Scene scene{kind,page_,kind==2?int(r.face):int(BasicFace),kind==2&&demo_,kind==2&&r.gear=='P',
+                      kind==2&&r.percent,hud()};
     const bool changedKind=kind!=lastScene.kind;
     const bool changed=scene!=lastScene;
-    if(changed&&lastScene.kind>=0){
+    if(lostSpeed){
+        fading=false;haveTarget=false;needPaint=true;
+    }else if(changed&&lastScene.kind>=0){
         // Partial video buffers can be stale outside the last DMA windows.
         // Materialize the old frame before releasing its decoder caches.
         const uint16_t *src=prior;
@@ -41,15 +46,15 @@ bool Ui::render(uint16_t *buf,const uint16_t *prior,int64_t us,bool force,panel:
             src=buf;
         }
         player.capture(src,lastScene.hud!=scene.hud);
-        // Never carry an expired or simulated speed into a real drive.
-        if(missingDrive||(lastScene.demo&&!demo_&&driveGuard))
+        // Never carry a simulated speed into a real drive.
+        if(lastScene.demo&&!demo_&&driveGuard)
             std::memset(player.ram->from,0,sizeof player.ram->from);
         fadeStart=us;
         fading=true;haveTarget=false;needPaint=true;
     }
     const bool settled=fading&&us-fadeStart>=fadeDuration;
     if(settled){fading=false;needPaint=true;}
-    const int meter=now_<meterEnd||brightnessOrigin>=0?int(layout.light):0;
+    const int meter=now_<meterEnd||brightnessOrigin>=0?brightness():0;
     const bool changedMeter=lastMeter!=meter;
     const bool must=force||changed||(settled&&(kind==1||native));
     Paint p(buf,466);
@@ -58,7 +63,12 @@ bool Ui::render(uint16_t *buf,const uint16_t *prior,int64_t us,bool force,panel:
     auto &memo=cache[cache[0].pixels&&cache[0].pixels!=buf?1:0];
     memo.pixels=buf;
     const bool nextClean=kind==2&&!fading&&!meter;
-    const bool numberOnly=clean&&nextClean&&!previous.summer&&!bool(face())&&!changed;
+    const bool dialUpdate=clean&&nextClean&&!changed;
+    const bool numberOnly=dialUpdate&&r.face==BasicFace;
+    const bool matrixUpdate=dialUpdate&&r.face==MatrixFace;
+    // The drawing cache belongs to the back buffer. Transfer windows must
+    // instead compare with the reading that actually reached the panel.
+    if(matrixUpdate&&!full)matrixDamage(damage,previous,r);
     if((native||kind==1)&&(meter||changedMeter))
         for(int y=36;y<72;y+=12)damage.mark(y,136,330);
     if(native){
@@ -97,7 +107,7 @@ bool Ui::render(uint16_t *buf,const uint16_t *prior,int64_t us,bool force,panel:
     compact=nextCompact;
     if(fading)player.dissolve(buf,Movie::opacity(us-fadeStart,fadeDuration));
     if(meter)drawMeter(p);
-    if(!full&&((kind>=2&&!native)||fading)){
+    if(!full&&!matrixUpdate&&((kind>=2&&!native)||fading)){
         damage={};
         if(numberOnly){
             diff(damage,prior,buf,106,314);

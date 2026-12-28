@@ -187,7 +187,7 @@ void Ui::drawMeter(Paint& p){
     int y=onDial()?54:28;
     p.rect(137,y-16,192,32,16,black);
     p.rect(154,y-3,102,6,3,line);
-    p.rect(154,y-3,layout.light,6,3,0xffff);
-    p.label(290,y,std::to_string(layout.light)+"%",18,snow);
+    p.rect(154,y-3,brightness(),6,3,0xffff);
+    p.label(290,y,std::to_string(brightness())+"%",18,snow);
 }
 } // namespace dial

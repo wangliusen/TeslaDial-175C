@@ -18,9 +18,10 @@ for row in re.findall(r'\{([0-9,-]+)\}',meta):
     key, start, w, h, x, y, advance=map(int,row.split(','))
     size, code=divmod(key,65536)
     ch=chr(code)
-    if (size,ch) in ((160,'P'),(18,'D'),(24,'k'),(24,'m'),(18,'k'),(18,'m')) or (size in (160,232) and ch in '0123456789-') or (size in (40,52) and ch in '0123456789-% km'):
+    if (size==18 and ch in '0123456789') or (size,ch) in ((160,'P'),(18,'D'),(24,'k'),(24,'m'),(18,'k'),(18,'m')) or (size in (160,232) and ch in '0123456789-') or (size in (40,52) and ch in '0123456789-% km'):
         glyphs[str(size)+ch]=[x,y,w,h,advance,b64(atlas[start:start+(w*h+1)//2])]
 assert all(k in glyphs for k in ('160P','18D','24k','24m','18k','18m'))
+assert all('18'+ch in glyphs for ch in '0123456789')
 for size in [40,52,160,232]:
     for ch in ('0123456789- km%' if size<100 else '0123456789-'):
         assert str(size)+ch in glyphs
@@ -64,6 +65,7 @@ page=(src('preview.html')
     .replace('__SUMMERLIGHT__',b64(light))
     .replace('__ROUNDPATHS__',json.dumps(outlines,separators=(',',':')))
     .replace('__SUMMERJS__',src('summer.js'))
+    .replace('__MATRIXJS__',src('matrix.js'))
     .replace('__PANEL__',src('panel.js')+'\n')
     .replace('__CASE__',case)
     .replace('__DIGITS__',json.dumps(glyphs,separators=(',',':')))
@@ -75,5 +77,7 @@ page=(src('preview.html')
 assert not re.search(r'__[A-Z]+__',page)
 if '--idle' in sys.argv[2:]:
     page=page.replace('<body>','<body data-start="idle">',1)
+if '--matrix' in sys.argv[2:]:
+    page=page.replace('<body>','<body data-start="matrix">',1)
 dest.write_text(page,encoding='utf8')
 print(dest.name,len(page),'chars',len(glyphs),'glyphs')

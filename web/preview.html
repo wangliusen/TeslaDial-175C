@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f5f7">
-<title>TeslaDial　待机动画与双表盘 · 网页预览</title>
+<title>TeslaDial　待机动画与三款表盘 · 网页预览</title>
 <style>__STYLES__</style>
 </head>
 <body>
@@ -78,6 +78,17 @@
       <label>剩余续航<span class="num"><input id="km" aria-label="剩余续航公里" type="number" min="0" max="1500" value="318" inputmode="numeric"><span>km</span></span></label>
       <label>电池电量<span class="num"><input id="soc" aria-label="电池电量百分比" type="number" min="0" max="100" value="76" inputmode="numeric"><span>%</span></span></label>
     </div>
+    <div class="row ambient">
+      <label for="lux">模拟环境光</label>
+      <select id="lux" title="模拟传感器输入，仍可在表盘上滑动调节亮度">
+        <option value="-1">未接传感器</option>
+        <option value="0">全暗 · 0 lx</option>
+        <option value="5">夜间 · 5 lx</option>
+        <option value="70">室内 · 70 lx</option>
+        <option value="500">白天 · 500 lx</option>
+        <option value="3000">强光 · 3000 lx</option>
+      </select>
+    </div>
   </div>
   <div class="tips">
     <div><span class="glyph"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg></span><span>上下滑动</span><small id="lightHint">屏幕亮度 100%</small></div>
@@ -109,6 +120,7 @@ const atlas=__DIGITS__;
 const summerSpec=__SUMMERSPEC__,roundPaths=__ROUNDPATHS__,summerLight='__SUMMERLIGHT__';
 __LOGIC__
 __SUMMERJS__
+__MATRIXJS__
 __MENUJS__
 __PANEL__
 </script>

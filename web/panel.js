@@ -11,6 +11,8 @@ function selectIdle(i){
 }
 const cache=new Map();
 let state=defaultDial(),pending=null,hold=0,bootAt=null,bootTimer=0,toastTimer=0;
+if(location.hash==='#matrix'||(!location.hash&&document.body.dataset.start==='matrix'))
+  Object.assign(state,{face:matrixFace,gear:'D',speed:88,percent:true,soc:72,km:356});
 if(location.hash==='#summer')Object.assign(state,{face:summerFace,gear:'D',speed:88,percent:true});
 let editing=false,demo=null;
 let draft=null,swatchHold=null,svPointer=null;
@@ -56,7 +58,9 @@ function setReadings(){
   for(const [id,scale] of [['sample',16],['pickerSample',11]]){
     const element=$(id),number=element.firstElementChild;
     if(state.face===summerFace)summerArt.sample(number,main);
+    else if(state.face===matrixFace)matrixArt.sample(number,main,state);
     else number.textContent=main.text;
+    element.classList.toggle('low',state.face===matrixFace&&state.soc<15);
     number.style.fontSize=(scale*appearance(state).size/100)+'cqw';
     element.querySelector('.plainEnergy').textContent=energyText(state);
     if(state.face===summerFace)summerArt.sampleEnergy(element.querySelector('.roundEnergy'),energyText(state),draft?pickerInk(draft):dialColor(state,performance.now()-rainbowStart));
@@ -79,11 +83,12 @@ function drawDial(now){
     lastColor=lastSpeed=lastEnergy='';
     lastFace=state.face;
   }
-  const speedKey=main.text+'/'+main.size,energyKey=energyText(state);
+  const speedKey=main.text+'/'+main.size,energyKey=energyText(state)+(state.face===matrixFace&&state.soc<15?'!':'');
   const top=speedKey!==lastSpeed,bottom=energyKey!==lastEnergy;
   if(!top&&!bottom&&lastColor===color)return;
-  if(state.face===summerFace){
-    summerArt.draw(context,state,main,color);
+  if(state.face===summerFace||state.face===matrixFace){
+    const art=state.face===matrixFace?matrixArt:summerArt;
+    art.draw(context,state,main,color);
     lastSpeed=speedKey;lastEnergy=energyKey;lastColor=color;
     return;
   }
@@ -147,7 +152,7 @@ function render(){
   }
 }
 function paintScene(){
-  const inMenu=!!settingsPage,summer=state.face===summerFace;
+  const inMenu=!!settingsPage,summer=state.face===summerFace,matrix=state.face===matrixFace;
   const energyOnTop=summer!==state.hud;
   const view=screenView(state,editing,settingsPage);
   const waiting=view==='standby',readings=view==='dial'||view==='editor';
@@ -196,7 +201,7 @@ function paintScene(){
   $('mode').classList.toggle('active',state.hud||editing||inMenu||!!demo);
   $('powerHint').textContent=inMenu?'短按返回表盘':'短按进入设置';
   $('editTip').textContent=draft?'拖动选色':editing?'长按色块':'长按表盘';
-  $('editHint').textContent=draft?'调整色相与明暗':editing?(summer?'末格随车速配色':'自选颜色 · 末格彩虹'):(summer?'光晕和车速字号':'颜色和车速字号');
+  $('editHint').textContent=draft?'调整色相与明暗':editing?(summer||matrix?'末格随车速配色':'自选颜色 · 末格彩虹'):(matrix?'刻度颜色和车速字号':summer?'光晕和车速字号':'颜色和车速字号');
   $('speedCaption').textContent=state.gear==='D'?'模拟车速':'预设车速';
   $('range').value=state.speed;$('range').style.setProperty('--p',state.speed/2.6+'%');
   for(const id of ['speed','km','soc']){
@@ -208,13 +213,14 @@ function paintScene(){
   if(editing){
     const style=appearance(state),palette=palettes[state.face];
     $('editor').classList.toggle('summer',summer);
+    $('editor').classList.toggle('matrix',matrix);
     $('editor').setAttribute('aria-label',faces[state.face]+'自定义');
-    $('swatches').setAttribute('aria-label',summer?'光晕和续航颜色':'数字颜色');
+    $('swatches').setAttribute('aria-label',matrix?'外圈刻度颜色':summer?'光晕和续航颜色':'数字颜色');
     setReadings();
     Array.from($('swatches').children).forEach((b,i)=>{
       b.setAttribute('aria-pressed',i===style.ink);
       if(i===rainbowIndex){
-        b.setAttribute('aria-label',summer?'随速配色':'彩虹循环');
+        b.setAttribute('aria-label',summer||matrix?'随速配色':'彩虹循环');
         return;
       }
       const color=readableInk(style.colors[i]);
@@ -293,7 +299,40 @@ function displayBrightness(value,feedback=false){
     meter.classList.add('show');
   }
 }
+// A selected value represents steady light after the sensor filter has settled.
+// Use the firmware's preference curve, two-second hold and asymmetric ramp.
+let autoTimer=0,autoHold=0,manualValue=state.brightness,reference=0,anchorNext=false;
+const ambientInput=$('lux');
+function resetAmbient(){
+  clearTimeout(autoTimer);
+  ambientInput.value='-1';
+  autoHold=reference=0;manualValue=state.brightness;anchorNext=false;
+}
+function followLight(){
+  clearTimeout(autoTimer);
+  const base=lightBase(Number(ambientInput.value));
+  if(!base)return;
+  const wait=autoHold-performance.now();
+  if(wait>0||pending?.axis==='brightness'){
+    autoTimer=setTimeout(followLight,Math.max(40,wait));
+    return;
+  }
+  if(anchorNext){reference=base;anchorNext=false}
+  const target=lightTarget(base,reference,manualValue);
+  if(target===state.brightness)return;
+  const step=Math.sign(target-state.brightness);
+  state.brightness+=step;
+  displayBrightness(state.brightness);
+  autoTimer=setTimeout(followLight,step>0?20:40);
+}
+ambientInput.onchange=followLight;
 function finishBrightness(){
+  manualValue=state.brightness=Math.round(state.brightness);
+  reference=lightBase(Number(ambientInput.value));
+  anchorNext=!reference;
+  autoHold=performance.now()+2000;
+  displayBrightness(state.brightness);
+  followLight();
   clearTimeout(lightTimer);
   lightTimer=setTimeout(()=>meter.classList.remove('show'),1050);
 }
@@ -359,7 +398,7 @@ function clearSwatchHold(){
 }
 function selectInk(index){
   const style=appearance(state);
-  if(index===rainbowIndex&&style.ink!==index&&state.face!==summerFace)rainbowStart=performance.now();
+  if(index===rainbowIndex&&style.ink!==index&&state.face===0)rainbowStart=performance.now();
   style.ink=index;render();
 }
 let paintedHue=null;
@@ -530,7 +569,7 @@ function focusMode(){
 $('focus').onclick=focusMode;
 $('reset').onclick=()=>{
   endDemo();linkedTail='';selectIdle(0);state=defaultDial();powerOn();
-  clearTimeout(lightTimer);meter.classList.remove('show');displayBrightness(state.brightness);
+  resetAmbient();clearTimeout(lightTimer);meter.classList.remove('show');displayBrightness(state.brightness);
   message('已重置');
 };
 window.addEventListener('keydown',e=>{
@@ -542,7 +581,7 @@ window.addEventListener('keydown',e=>{
     else if(document.body.classList.contains('focus'))focusMode();
     return;
   }
-  if(e.target.tagName==='INPUT'||e.target.closest('#sv')||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.target.matches('input,select')||e.target.closest('#sv')||e.metaKey||e.ctrlKey||e.altKey)return;
   if(e.key==='ArrowUp'||e.key==='ArrowDown'){
     e.preventDefault();cancelContact();
     state.brightness=Math.min(100,Math.max(1,Math.round(state.brightness)+(e.key==='ArrowUp'?1:-1)));

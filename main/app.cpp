@@ -6,6 +6,7 @@
 #include "panel.hpp"
 #include "halo_sync.hpp"
 #include "power77_adc.hpp"
+#include "veml7700.hpp"
 #include "driver/usb_serial_jtag.h"
 #include "screen70.hpp"
 #include "sleep72.hpp"
@@ -203,6 +204,41 @@ void monitorPower() {
     ESP_LOGW("dial","UI ready, Power77 PMU ADC=%u on=%02x off=%02x irq=%02x",
              unsigned(chip.enabled),unsigned(chip.on),unsigned(chip.off),unsigned(chip.irq));
 }
+// One permanent device on the BSP's existing I2C master. Only dial-log
+// accesses it. Each transaction is bounded and integration is asynchronous.
+struct LightBus {
+    i2c_master_dev_handle_t dev=nullptr;
+    bool open(){
+        i2c_device_config_t cfg{};
+        cfg.dev_addr_length=I2C_ADDR_BIT_LEN_7;
+        cfg.device_address=ambient::Veml7700::address;
+        cfg.scl_speed_hz=100000;
+        return i2c_master_bus_add_device(bsp_i2c_get_handle(),&cfg,&dev)==ESP_OK;
+    }
+    bool probe(){
+        return i2c_master_probe(bsp_i2c_get_handle(),ambient::Veml7700::address,5)==ESP_OK;
+    }
+    bool read(uint8_t reg,uint16_t& word){
+        uint8_t bytes[2];
+        if(i2c_master_transmit_receive(dev,&reg,1,bytes,2,5)!=ESP_OK)return false;
+        word=uint16_t(bytes[0]|(bytes[1]<<8));
+        return true;
+    }
+    bool write(uint8_t reg,uint16_t word){
+        const uint8_t bytes[]={reg,uint8_t(word),uint8_t(word>>8)};
+        return i2c_master_transmit(dev,bytes,sizeof bytes,5)==ESP_OK;
+    }
+};
+LightBus lightBus;
+ambient::Veml7700 sensor;
+std::atomic<int> pendingLux{-1};
+std::atomic<unsigned> sensorErrors{0};
+void serviceLight(int64_t ms){
+    if(ms<sensor.due)return;
+    const int value=sensor.poll(lightBus,ms);
+    if(value>=0)pendingLux.store(value);
+    sensorErrors.store(sensor.errors);
+}
 // The CST9217 read path sleeps 2 ms between its TX and RX commands.
 // Only this task owns gesture state. It observes completed LCD pages via
 // a single-element mailbox, never by inspecting a buffer still in flight.
@@ -354,24 +390,26 @@ void present(void *) {
 }
 nvs_handle_t uiStorage=0;
 void saveLayout(int64_t now){
-    static bool layoutDirty=false,animationDirty=false;
-    if(ui.save||ui.saveAnimation){
+    static bool layoutDirty=false,animationDirty=false,lightDirty=false;
+    if(ui.save||ui.saveAnimation||ui.saveLight){
+        lightDirty|=ui.saveLight;ui.saveLight=false;
         layoutDirty|=ui.save;animationDirty|=ui.saveAnimation;
         saveAfter=now+900;ui.save=ui.saveAnimation=false;
     }
     if(!saveAfter||now<saveAfter||!uiStorage)return;
     saveAfter=0;
     const auto &value=ui.saved();
-    if((layoutDirty&&nvs_set_blob(uiStorage,"layout",&value,sizeof(value))!=ESP_OK)||
+    if((layoutDirty&&nvs_set_blob(uiStorage,"layout88",&value,sizeof(value))!=ESP_OK)||
+       (lightDirty&&nvs_set_u16(uiStorage,"als89",ui.lightPreference())!=ESP_OK)||
        (animationDirty&&nvs_set_u8(uiStorage,"idle82",ui.storedAnimation())!=ESP_OK)||
        nvs_commit(uiStorage)!=ESP_OK)ESP_LOGW("dial","layout save failed");
-    else layoutDirty=animationDirty=false;
+    else layoutDirty=animationDirty=lightDirty=false;
 }
 unsigned drawn=0,drawMicros=0,slowFrames=0;
 void repaint(){
     DriveTiming timing=readLink(view);
     const int64_t ms=nowMs();
-    ui.update(view,esp_timer_get_time());
+    ui.update(view,esp_timer_get_time(),pendingLux.exchange(-1));
     Tap tap{};
     for(int i=0;i<12&&xQueueReceive(gestures,&tap,0)==pdTRUE;i++){
         const Request op=ui.handle(tap);
@@ -424,7 +462,8 @@ void reportRate(int64_t now,bool scheduled){
         telemetry::postRate({
             unsigned(loops*10000000ULL/dt),unsigned(completed*10000000ULL/dt),
             drawn?drawMicros/drawn:0,completed?transfer/completed:0,peak,slowFrames,te,
-            unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),ui.idleClip(),ui.mediaReady()?3:1});
+            unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),ui.idleClip(),ui.mediaReady()?3:1,
+            ui.ambientLux10(),ui.ambientBase(),int(ui.layout.light),applied,sensorErrors.load()});
     }
     loops=drawn=drawMicros=slowFrames=0;from=now;
 }
@@ -447,6 +486,8 @@ extern "C" void app_main() {
                     ?ESP_OK:ESP_ERR_NO_MEM);
     initTouch();
     monitorPower();
+    if(lightBus.open())telemetry::serviceLight=serviceLight;
+    else ESP_LOGW("dial","ALS unavailable, manual brightness");
     ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT));
     ESP_ERROR_CHECK(gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY));
     for (auto &d : dma) {
@@ -477,8 +518,16 @@ extern "C" void app_main() {
     if(nvs_open("dial80",NVS_READWRITE,&uiStorage)==ESP_OK){
         Layout layout;
         size_t size=sizeof layout;
-        if(nvs_get_blob(uiStorage,"layout",&layout,&size)==ESP_OK&&size==sizeof(layout)&&layout.valid())
+        if(nvs_get_blob(uiStorage,"layout88",&layout,&size)==ESP_OK&&size==sizeof(layout)&&layout.valid()){
             ui.layout=layout;
+        }else{
+            Layout87 old;
+            size=sizeof(old);
+            if(nvs_get_blob(uiStorage,"layout",&old,&size)==ESP_OK&&size==sizeof(old))
+                ui.layout.import87(old);
+        }
+        uint16_t anchor=0;
+        if(nvs_get_u16(uiStorage,"als89",&anchor)==ESP_OK)ui.restoreLight(anchor);
         uint8_t prior=0;
         if(nvs_get_u8(uiStorage,"idle82",&prior)==ESP_OK)selected=Ui::fromStored(prior);
     }
@@ -489,7 +538,8 @@ extern "C" void app_main() {
     xSemaphoreTake(ready,portMAX_DELAY);
     vSemaphoreDelete(ready);
     halo_sync::start();
-    ESP_ERROR_CHECK(bsp_display_brightness_init());
+    // On 1.75C BSP init just writes 100%. Let the first repaint program the
+    // measured or saved brightness before the first DMA instead.
     ESP_ERROR_CHECK(xTaskCreatePinnedToCore(readControls, "dial-input", 3584, nullptr, 4, nullptr, 1) == pdPASS
                         ? ESP_OK
                         : ESP_ERR_NO_MEM);
@@ -504,7 +554,7 @@ extern "C" void app_main() {
     ESP_LOGW("dial","UI ready, preparation_ms=%u panel_wait_ms=%u",
              unsigned(prepared-appEntered),unsigned(nowMs()-prepared));
     ui.begin(view,esp_timer_get_time(),movies,movieRam,plate);
-    ESP_LOGW("dial","UI ready, lab8.6-public 60Hz, QSPI, 2 faces, idle=%d, clips=%d, PSRAM free=%u",ui.selectedAnimation(),ui.mediaReady()?3:1,
+    ESP_LOGW("dial","UI ready, lab8.9-public 60Hz, QSPI, 3 faces, idle=%d, clips=%d, PSRAM free=%u",ui.selectedAnimation(),ui.mediaReady()?3:1,
              unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     // Exact rational deadline. Link samples and touches may preempt the next tick.
     FrameClock clock{esp_timer_get_time()};
