@@ -1,0 +1,233 @@
+{
+  "R7_cover_sha256": "33e2b2e0e96b16d866bffc442cc1bca7d95ca18f9f9ccf86f601e3fd132c8e35",
+  "R7_assembly_sha256": "b0809ab40181c5b8cc3114303f06c375bb73bfa5144fa8d4ac0cd29215796e3c",
+  "cover": {
+    "dims_mm": [
+      55.0,
+      55.0,
+      4.1
+    ],
+    "step_valid": true,
+    "solids": 1,
+    "volume_mm3": 3568.086541169294,
+    "removed_mm3": 96.45279261996075,
+    "added_mm3": 0,
+    "outside_exclusion_delta_mm3": 0,
+    "pocket_mm": [
+      23.8,
+      30.8,
+      0.8
+    ],
+    "opening_deg": 48.0,
+    "guide_chord_at_inner_wall_mm": 18.2218,
+    "location": "+X, opposite the wide -X wire exit",
+    "remaining_flat_land_fraction": 0.866667,
+    "height_from_back_surface_mm": 1.96,
+    "guide_height_removed_mm": 2.14,
+    "local_depth_below_seam_mm": 0.24,
+    "local_web_above_ring_mm": 0.96,
+    "wire_floor_mm": 1.16,
+    "wire_depth_mm": 0.64,
+    "end_radius_mm": 0.7,
+    "clearance_to_nominal_sharp_coil_mm": 0.31716,
+    "samples_at_y0_mm": {
+      "0": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "-18.4": [
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "-12.1": [
+        [
+          0.0,
+          0.8
+        ]
+      ],
+      "-19.67": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "15.25": [
+        [
+          0.0,
+          1.0
+        ]
+      ],
+      "16": [
+        [
+          0.0,
+          1.8
+        ]
+      ],
+      "17.0": [
+        [
+          0.0,
+          1.16
+        ]
+      ],
+      "21.5": [
+        [
+          0.0,
+          1.16
+        ]
+      ],
+      "22.0": [
+        [
+          0.0,
+          1.56
+        ]
+      ],
+      "22.7": [
+        [
+          1.0,
+          1.96
+        ]
+      ],
+      "23.0": [
+        [
+          1.0,
+          1.96
+        ]
+      ],
+      "24.3": [
+        [
+          1.0,
+          1.96
+        ]
+      ],
+      "25.45": [
+        [
+          1.0,
+          1.96
+        ]
+      ]
+    }
+  },
+  "STL": {
+    "watertight": true,
+    "connected": 1,
+    "consistent_winding": true,
+    "triangles": 110376,
+    "volume_mm3": 3567.874738698491,
+    "dims_mm": [
+      54.99863,
+      54.99932,
+      4.1
+    ]
+  },
+  "nominal_fit": {
+    "R8_Cover / Ring_55x45x1": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "R8_Cover / RX_Coil_23x30_envelope": {
+      "min_gap_mm": 0.1,
+      "intersection_mm3": 0
+    },
+    "R8_Cover / RX_PCB_15x18_envelope": {
+      "min_gap_mm": 1.05,
+      "intersection_mm3": 0
+    },
+    "R8_Cover / Lead_A_example": {
+      "min_gap_mm": 0.1,
+      "intersection_mm3": 0
+    },
+    "R8_Cover / Lead_B_example": {
+      "min_gap_mm": 0.1,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / RX_Coil_23x30_envelope": {
+      "min_gap_mm": 4.835,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / RX_PCB_15x18_envelope": {
+      "min_gap_mm": 10.8356,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / Lead_A_example": {
+      "min_gap_mm": 4.451,
+      "intersection_mm3": 0
+    },
+    "Ring_55x45x1 / Lead_B_example": {
+      "min_gap_mm": 4.0852,
+      "intersection_mm3": 0
+    },
+    "RX_Coil_23x30_envelope / RX_PCB_15x18_envelope": {
+      "min_gap_mm": 0.15,
+      "intersection_mm3": 0
+    },
+    "RX_Coil_23x30_envelope / Lead_A_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "RX_Coil_23x30_envelope / Lead_B_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "RX_PCB_15x18_envelope / Lead_A_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "RX_PCB_15x18_envelope / Lead_B_example": {
+      "min_gap_mm": 0.0,
+      "intersection_mm3": 0
+    },
+    "Lead_A_example / Lead_B_example": {
+      "min_gap_mm": 2.8,
+      "intersection_mm3": 0
+    }
+  },
+  "assumed_gauges": {
+    "rim_bead_width16": {
+      "overlap_R7_mm3": 27.508,
+      "overlap_R8_mm3": 0,
+      "angles_deg_min_gaps_mm": [
+        [
+          0,
+          0.24
+        ],
+        [
+          -1,
+          0.24
+        ],
+        [
+          1,
+          0.24
+        ]
+      ]
+    },
+    "wires_width8": {
+      "overlap_R7_mm3": 9.6,
+      "overlap_R8_mm3": 0,
+      "angles_deg_min_gaps_mm": [
+        [
+          0,
+          0.32824
+        ],
+        [
+          -1,
+          0.32824
+        ],
+        [
+          1,
+          0.32824
+        ]
+      ]
+    }
+  },
+  "exclusion": {
+    "x_min": 16.2,
+    "half_angle_deg": 27,
+    "radius_max": 26.1,
+    "z_min": 1.08
+  },
+  "scope": "CAD test only. Fit fixtures with estimated potting and wire clearance. No sensor height measurements or physical trial."
+}

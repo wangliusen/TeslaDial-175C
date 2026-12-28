@@ -55,7 +55,7 @@ python -m esptool --chip esp32s3 --port PORT write_flash 0x0 TeslaDial-175C-full
 
 **上滑调亮，下滑调暗**，范围 1% 至 100%。待机、三款表盘、HUD、演示和设置共用亮度。安装传感器后无需开启开关。松手后保持 2 秒，相同光线下沿用你的选择，光线改变后继续自动调节。未接传感器时沿用手动亮度。
 
-选用下图的 **VEML7700-TR 四脚侧向受光芯片**，感光面对准表壳的挂绳孔，后盖无需开孔。图中商品仅作型号参考。点图可放大。
+选用下图的 **VEML7700-TR 四脚侧向受光芯片**，感光面对准表壳的挂绳孔，后盖无需开孔。搭配 23 × 30 mm 矩形线圈时可用 [R8 光感避让后盖](hardware/mag55-r8/)。图中商品仅作型号参考。点图可放大。
 
 [![VEML7700-TR SMD-4P 商品原图](hardware/veml7700/VEML7700-TR-Taobao.png)](hardware/veml7700/VEML7700-TR-Taobao.png)
 
@@ -133,11 +133,21 @@ lab8.9 公开版使用三段原创待机动画。已检查两种镜像，通过 
 
 ### Mag55 磁吸后盖
 
-[三款对比与文件下载](hardware/) · [整机安装效果](hardware/Mag55-Installed.png) · [R5 螺纹旋入](hardware/mag55-r5/) · [R6 胶粘圆槽](hardware/mag55-r6/) · [R7 胶粘矩形槽](hardware/mag55-r7/)
+[四款对比与文件下载](hardware/) · [整机安装效果](hardware/Mag55-Installed.png) · [R5 螺纹圆槽](hardware/mag55-r5/) · [R6 胶粘圆槽](hardware/mag55-r6/) · [R7 胶粘矩形槽](hardware/mag55-r7/) · [R8 光感避让](hardware/mag55-r8/)
 
-[![Mag55 三款后盖的线圈槽和安装结构对比](hardware/Mag55-R5-R6-R7.png)](hardware/)
+#### R8 光感避让后盖
 
-Ø30 mm 圆线圈可选 R5 或 R6。引线已经焊好、合盖时不方便旋转，选 R6。23 × 30 mm 矩形线圈选 R7。三款均按拆除原电池后的空间设计。已加装光感时，先看[光感与后盖避让示意](hardware/veml7700/#安装朝向)，确认定位圈不会压住芯片、焊点或导线。
+**23 × 30 mm 矩形线圈搭配 VEML7700-TR 时选 R8。** 保留 R7 的线圈槽和直装胶粘方式，内侧定位圈局部降低 2.14 mm，给传感器、胶和引线留出空间。感光面朝表壳挂绳孔，后盖背面保持封闭。
+
+[安装说明与剖面图](hardware/mag55-r8/) · [下载 STL](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r8/models/R8_Cover_D55_Coil23x30_ALS.stl) · [拓竹 A1 黑色 PETG 工程](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r8/print/Mag55-R8-ALS-A1-04-PETG.3mf) · [完整包与离线 3D 预览](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r8/Mag55-R8-CAD.zip)
+
+[![R8 内侧缺口朝向光感，另一端宽槽朝 USB 接口。右侧为 R7 和 R8 对比](hardware/mag55-r8/Mag55-R8.png)](hardware/mag55-r8/)
+
+#### 其他线圈与固定方式
+
+Ø30 mm 圆线圈可选 R5 或 R6。引线已焊好、合盖时不方便旋转，选 R6。23 × 30 mm 矩形线圈无需避让光感时可选 R7。四款均按拆除原电池后的空间设计，粘接前请先试合。
+
+[![R5、R6、R7 的线圈槽和安装结构对比](hardware/Mag55-R5-R6-R7.png)](hardware/)
 
 #### 整机安装效果
 

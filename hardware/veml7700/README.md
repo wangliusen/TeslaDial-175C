@@ -36,10 +36,12 @@
 
 1. 把芯片装在表壳原有的**挂绳孔内侧**，让感光面中心朝外对准孔。背盖保持封闭，不需要开透光孔。
 2. 保持孔与感光面之间畅通。胶只点在侧边，避开感光面，防止屏幕漏光直接照到传感器。
-3. 先试合再固定。矩形线圈后盖的定位圈可能顶到焊点或胶块。下图中 R8 的内侧缺口对准光感，另一端的宽槽用来走线。不要靠压紧后盖来挤出空间。
+3. 先试合再固定。矩形线圈后盖的定位圈可能顶到焊点或胶块。下图中 [R8 后盖](../mag55-r8/)的内侧缺口对准光感，另一端的宽槽用来走线。不要靠压紧后盖来挤出空间。
 4. 先开盖测试，再合盖重复一次。对比遮挡和松开时的读数，确认合盖后仍能感光。
 
 ![R7 与 R8 内侧定位圈对比，缺口朝挂绳孔，宽槽朝 USB 口](mounting.png)
+
+使用 23 × 30 mm 矩形线圈时，可下载 [R8 后盖 STL](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r8/models/R8_Cover_D55_Coil23x30_ALS.stl) 或 [拓竹 A1 黑色 PETG 工程](https://github.com/wangliusen/TeslaDial-175C/raw/refs/heads/main/hardware/mag55-r8/print/Mag55-R8-ALS-A1-04-PETG.3mf)。[安装说明和完整模型](../mag55-r8/)包含定位圈剖面及试合方法。
 
 ## 自动与手动怎样配合
 

@@ -1,0 +1,21 @@
+{
+  "desktop": "1120x924",
+  "mobile": "390x844",
+  "views": [
+    "R8　/　内侧",
+    "R8　/　剖面",
+    "R8　/　试装",
+    "R8　/　分层",
+    "R8　/　铜面",
+    "R8　/　线圈",
+    "R8　/　直装",
+    "R8　/　整机",
+    "R8　/　侧面",
+    "R8　/　背面",
+    "R8　/　拆环",
+    "R8　/　环槽"
+  ],
+  "old_new_toggle": true,
+  "detail_toggle": true,
+  "page_errors": []
+}
